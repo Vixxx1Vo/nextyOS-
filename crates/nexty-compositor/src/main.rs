@@ -136,7 +136,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let display = Display::<()>::new()?;
     let display_handle = display.handle();
 
-    let (session, session_notifier) = LibSeatSession::new()?;
+    let (mut session, session_notifier) = LibSeatSession::new()?;
     let seat = session.seat().to_owned();
     let udev = UdevBackend::new(&seat)?;
 
@@ -292,7 +292,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     })?;
 
-    let libinput_for_session = libinput.clone();
+    let mut libinput_for_session = libinput.clone();
     event_loop.handle().insert_source(session_notifier, move |event, _, state| {
         match event {
             SessionEvent::PauseSession => {
