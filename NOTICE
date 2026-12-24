@@ -9,6 +9,9 @@ Linux kernel: https://www.kernel.org/ — GPL-2.0-only WITH Linux-syscall-note,
 subject to per-file SPDX notices. It is not relicensed under Apache-2.0.
 GRUB2: https://www.gnu.org/software/grub/ — GPL-3.0-or-later for applicable
 components, subject to component-specific exceptions and notices.
+Smithay 0.7.0: https://github.com/Smithay/smithay — MIT; retain the upstream
+copyright and license text. Its transitive Rust dependencies retain their own
+SPDX license declarations and notices.
 Alpine Linux/apk, Fedora/dnf/RPM, and Arch Linux/pacman are package ecosystems,
 not single-license works. Every package retains its own license and notices.
 Firmware (including linux-firmware and vendor blobs) may have per-file

@@ -111,9 +111,14 @@ DISK_IMAGE := $(BUILD)/nextyOS-disk.img
 ESP_IMAGE := $(BUILD)/nextyOS-esp.fat
 GRUB_EFI := $(BUILD)/BOOTX64.EFI
 
+$(GRUB_EFI): boot/grub.cfg
+	@mkdir -p $(BUILD)
+	@printf '%s\\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($root)/EFI/BOOT' 'configfile $prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
+	@grub-mkstandalone -O x86_64-efi -o $@ --modules="part_gpt fat normal search search_fs_file configfile linux multiboot2 serial loadenv" "boot/grub.cfg=$(BUILD)/grub-embed.cfg"
+
 disk-image: $(DISK_IMAGE)
 
-$(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
+$(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg $(GRUB_EFI)
 	@mkdir -p $(BUILD)/esp-tree/EFI/BOOT $(BUILD)/esp-tree/boot
 	@printf '%s\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($$root)/EFI/BOOT' 'configfile $$prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
 	@cp boot/grub.cfg $(BUILD)/esp-tree/EFI/BOOT/grub.cfg
