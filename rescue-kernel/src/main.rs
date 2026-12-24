@@ -25,19 +25,95 @@ mb2_header_start:
 .short 0
 .long 8
 mb2_header_end:
-.section .text
+
+.section .text.boot,"ax"
+.code32
 .global _start
 .type _start,@function
 _start:
-cli
-cld
-mov $stack_top, %rsp
-and $-16, %rsp
-mov %eax, %edi
-mov %ebx, %esi
-call rescue_main
-1: hlt
-jmp 1b
+    cli
+    cld
+    mov %eax, boot_magic
+    mov %ebx, boot_info
+    movl $(pdpt_table + 3), pml4_table
+    movl $0, pml4_table + 4
+    movl $(pd0_table + 3), pdpt_table
+    movl $0, pdpt_table + 4
+    movl $(pd1_table + 3), pdpt_table + 8
+    movl $0, pdpt_table + 12
+    movl $(pd2_table + 3), pdpt_table + 16
+    movl $0, pdpt_table + 20
+    movl $(pd3_table + 3), pdpt_table + 24
+    movl $0, pdpt_table + 28
+    mov $pd0_table, %edi
+    xor %ecx, %ecx
+2:
+    mov %ecx, %eax
+    shl $21, %eax
+    or $0x83, %eax
+    mov %eax, (%edi,%ecx,8)
+    movl $0, 4(%edi,%ecx,8)
+    inc %ecx
+    cmp $2048, %ecx
+    jne 2b
+    lgdt gdt64_pointer
+    mov %cr4, %eax
+    or $0x620, %eax
+    mov %eax, %cr4
+    mov $pml4_table, %eax
+    mov %eax, %cr3
+    mov $0xc0000080, %ecx
+    rdmsr
+    or $0x100, %eax
+    wrmsr
+    mov %cr0, %eax
+    and $0xfffffffb, %eax
+    or $0x80000002, %eax
+    mov %eax, %cr0
+    ljmp $0x08, $long_mode_entry
+
+.code64
+long_mode_entry:
+    mov $0x10, %ax
+    mov %ax, %ds
+    mov %ax, %es
+    mov %ax, %ss
+    mov $stack_top, %rsp
+    and $-16, %rsp
+    mov boot_magic(%rip), %edi
+    mov boot_info(%rip), %esi
+    call rescue_main
+3:
+    cli
+    hlt
+    jmp 3b
+
+.balign 8
+gdt64:
+    .quad 0
+    .quad 0x00af9a000000ffff
+    .quad 0x00cf92000000ffff
+gdt64_end:
+gdt64_pointer:
+    .word gdt64_end - gdt64 - 1
+    .long gdt64
+
+.section .bss,"aw",@nobits
+.balign 4096
+pml4_table: .skip 4096
+.balign 4096
+pdpt_table: .skip 4096
+.balign 4096
+pd0_table: .skip 4096
+.balign 4096
+pd1_table: .skip 4096
+.balign 4096
+pd2_table: .skip 4096
+.balign 4096
+pd3_table: .skip 4096
+.balign 4
+boot_magic: .skip 4
+boot_info: .skip 4
 "#
 );
 
