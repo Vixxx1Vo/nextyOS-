@@ -25,7 +25,7 @@ use smithay::{
         egl::{context::ContextPriority, EGLDevice, EGLDisplay},
         input::{
             AbsolutePositionEvent, ButtonState, Event, InputEvent, KeyboardKeyEvent,
-            PointerButtonEvent,
+            PointerButtonEvent, PointerMotionEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -59,7 +59,7 @@ use smithay::{
         wayland_server::{
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::{wl_buffer, wl_seat, wl_surface::WlSurface},
-            Client, Display, DisplayHandle, Resource,
+            Client, Display, DisplayHandle,
         },
     },
     utils::{DeviceFd, Logical, Point, SERIAL_COUNTER},
@@ -198,6 +198,24 @@ impl Runtime {
                     |_, _, _| FilterResult::Forward,
                 );
                 self.dirty = true;
+            }
+            InputEvent::PointerMotion { event, .. } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let pos = pointer.current_location() + event.delta();
+                    let serial = SERIAL_COUNTER.next_serial();
+                    let under = self.surface_under(pos);
+                    pointer.motion(
+                        self,
+                        under,
+                        &MotionEvent {
+                            location: pos,
+                            serial,
+                            time: event.time_msec(),
+                        },
+                    );
+                    pointer.frame(self);
+                    self.dirty = true;
+                }
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 if let Some(output_geometry) = self.space.output_geometry(&self.wl_output) {
