@@ -168,8 +168,8 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@grep -q "Boot success recorded in writable ESP grubenv (boot_pending=0)" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: writable ESP boot-success marker" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/postboot-esp.fat bs=1M skip=1 count=255 status=none
 	@mcopy -i $(BUILD)/postboot-esp.fat ::/EFI/BOOT/grubenv $(BUILD)/postboot-grubenv
-	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$' || { echo "QEMU assertion failed: boot_pending=0 in ESP grubenv" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
-	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$' || { echo "QEMU assertion failed: boot_success=1 in ESP grubenv" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$$' || { echo "QEMU assertion failed: boot_pending=0 in ESP grubenv" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$$' || { echo "QEMU assertion failed: boot_success=1 in ESP grubenv" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/rescue-esp.fat bs=1M skip=1 count=255 status=none
 	@grub-editenv $(BUILD)/rescue-grubenv create
 	@grub-editenv $(BUILD)/rescue-grubenv set boot_pending=1
