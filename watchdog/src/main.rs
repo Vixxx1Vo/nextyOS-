@@ -44,7 +44,7 @@ fn mark_success(grubenv: &str) -> io::Result<()> {
 }
 
 fn run_watchdog(device: &str, heartbeat: &str, timeout: u64) -> io::Result<()> {
-    let file = OpenOptions::new().write(true).open(device)?;
+    let mut file = OpenOptions::new().write(true).open(device)?;
     let fd = file.as_raw_fd();
     let mut configured = timeout as i32;
     set_timeout(fd, &mut configured)?;
@@ -55,7 +55,7 @@ fn run_watchdog(device: &str, heartbeat: &str, timeout: u64) -> io::Result<()> {
             eprintln!("PID 1 heartbeat expired; withholding WDIOC_KEEPALIVE so hardware resets the machine.");
             loop { thread::sleep(Duration::from_secs(60)); }
         }
-        keepalive(fd)?;
+        file.write_all(&[0])?;
         thread::sleep(Duration::from_secs((configured as u64 / 3).max(1)));
     }
 }
