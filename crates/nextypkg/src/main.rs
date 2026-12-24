@@ -99,7 +99,8 @@ impl MountStack {
             work.display()
         );
         let status = Command::new("mount")
-            .args(["-t", "overlay", "overlay", "-o", &options])
+            .args(["-t", "overlay", "overlay", "-o"])
+            .arg(&options)
             .arg(merged)
             .status()
             .map_err(|e| format!("cannot execute overlayfs mount: {e}"))?;
@@ -125,11 +126,17 @@ impl MountStack {
 
     fn unmount_all(&mut self) -> Result<(), String> {
         let mut errors = Vec::new();
-        while let Some(target) = self.targets.pop() {
+        while let Some(target) = self.targets.last().cloned() {
             match Command::new("umount").arg(&target).status() {
-                Ok(status) if status.success() => {}
-                Ok(status) => errors.push(format!("umount {} failed: {status}", target.display())),
-                Err(error) => errors.push(format!("cannot umount {}: {error}", target.display())),
+                Ok(status) if status.success() => { self.targets.pop(); }
+                Ok(status) => {
+                    errors.push(format!("umount {} failed: {status}", target.display()));
+                    break;
+                }
+                Err(error) => {
+                    errors.push(format!("cannot umount {}: {error}", target.display()));
+                    break;
+                }
             }
         }
         if errors.is_empty() {
@@ -322,7 +329,7 @@ mod tests {
         fs::create_dir_all(root.join("layer-b")).unwrap();
         let layers = committed_layers(&root).unwrap();
         let names = layers.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect::<Vec<_>>();
-        assert_eq!(names, ["layer-c", "layer-b", "layer-a"]);
+        assert_eq!(names, vec!["layer-c".to_owned(), "layer-b".to_owned(), "layer-a".to_owned()]);
         fs::remove_dir_all(root).unwrap();
     }
 }
