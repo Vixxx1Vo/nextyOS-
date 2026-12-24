@@ -17,6 +17,7 @@ environment.
 - English boot diagnostics; runtime locales en/zh/ru/de.
 - DRM/KMS, Wayland-capable userspace, ALSA/PipeWire, networking, and supported accelerators.
 - Snapshot-before-update and bounded rollback.
+- `nextypkg` provides isolated-root apk/dnf/pacman install commands; backend repository setup and package rollback remain experimental.
 
 ## Architecture
 ```text
@@ -61,7 +62,7 @@ filesystem root. Signature verification, dependency conflict policy,
 transaction rollback, and package SBOMs are release blockers.
 
 ## Localization
-Runtime catalogs: `locales/en.toml`, `zh.toml`, `ru.toml`, `de.toml`.
+Runtime catalogs: `locales/en.toml`, `zh.toml`, `ru.toml`, `de.toml`. The `nexty-i18n` crate loads this key/value TOML subset at runtime for built-in utilities.
 Bootloader/kernel/initramfs diagnostics stay English. Commands, flags, paths,
 device nodes, package names, environment variables, raw kernel errors, and
 stack traces are never translated.
