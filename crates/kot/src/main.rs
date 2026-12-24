@@ -10,4 +10,7 @@ const CAT: &str = r#"
 fn main() {
     print!("{CAT}");
     println!("meow. nextyOS says hello.");
+    if let Err(error) = std::process::Command::new("nexty-beep").arg("--meow").status() {
+        eprintln!("PC speaker unavailable: {error}");
+    }
 }
