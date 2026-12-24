@@ -10,11 +10,12 @@ KERNEL_SRC := $(SOURCES)/linux-$(KERNEL_VERSION)
 RUST_TARGET ?= x86_64-unknown-linux-musl
 CARGO_OUT := target/$(RUST_TARGET)/release
 BUSYBOX_BIN ?= /usr/bin/busybox
+CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 
-.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace rootfs rescue iso clean distclean
+.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso clean distclean
 help:
-	@printf '%s\n' 'check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace rootfs rescue iso clean distclean'
+	@printf '%s\n' 'check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso clean distclean'
 check-host:
 	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue xorriso; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
 	@rustc --version
@@ -34,7 +35,9 @@ kernel-build: kernel-config
 	@$(MAKE) -C $(KERNEL_SRC) ARCH=x86_64 -j$(JOBS) bzImage modules
 userspace: rust-target
 	@cargo build --workspace --release --target $(RUST_TARGET)
-rootfs: userspace
+c-tools:
+	@$(MAKE) -C c CC="$(CC)"
+rootfs: userspace c-tools
 	@test -x $(BUSYBOX_BIN) || { echo "Static BusyBox required; set BUSYBOX_BIN=/path/to/static/busybox" >&2; exit 1; }
 	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
@@ -44,6 +47,8 @@ rootfs: userspace
 	@install -m 0755 $(CARGO_OUT)/kot $(BUILD)/rootfs/bin/kot
 	@install -m 0755 $(CARGO_OUT)/nexty-beep $(BUILD)/rootfs/bin/nexty-beep
 	@install -m 0755 $(CARGO_OUT)/nexty-config $(BUILD)/rootfs/bin/nexty-config
+	@install -m 0755 $(CARGO_OUT)/nexty-snapshot $(BUILD)/rootfs/bin/nexty-snapshot
+	@install -m 0755 c/nexty-hwprobe $(BUILD)/rootfs/bin/nexty-hwprobe
 	@cp -r locales $(BUILD)/rootfs/etc/nextyos/
 	@cp assets/cat.art $(BUILD)/rootfs/etc/nextyos/cat.art
 	@printf '%s\n' 'NAME="nextyOS"' 'PRETTY_NAME="nextyOS development"' > $(BUILD)/rootfs/etc/os-release
@@ -57,6 +62,6 @@ iso: kernel-build rootfs
 	@cp boot/grub.cfg $(BUILD)/iso-root/boot/grub/grub.cfg
 	@grub-mkrescue -o $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso $(BUILD)/iso-root
 clean:
-	@rm -rf $(BUILD) target
+	@rm -rf $(BUILD) target c/nexty-hwprobe
 distclean: clean
 	@rm -rf $(DOWNLOADS) $(SOURCES)
