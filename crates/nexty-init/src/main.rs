@@ -47,24 +47,20 @@ fn main() {
     let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
     if std::path::Path::new("/dev/watchdog").exists() {
         match Command::new("/bin/nexty-watchdog")
-            .arg("/dev/watchdog").arg("/run/nextyos-init.heartbeat").spawn() {
+            .arg("/dev/watchdog").arg(heartbeat).spawn() {
             Ok(_) => println!("[BOOT] Hardware watchdog service started."),
             Err(error) => eprintln!("[ERROR] Watchdog service unavailable: {error}"),
         }
     }
-    thread::spawn(move || loop {
-        let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
-        thread::sleep(Duration::from_secs(2));
-    });
 
     print!("\x1b[2J\x1b[H");
     let catalog = nexty_i18n::system_catalog();
     println!("{}", catalog.get("boot_ready").unwrap_or("System is ready."));
     loop {
-        let _ = fs::write(heartbeat, format!("{}\\n", std::process::id()));
+        let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
         match Command::new("/bin/sh").spawn() {
             Ok(mut shell) => loop {
-                let _ = fs::write(heartbeat, format!("{}\\n", std::process::id()));
+                let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
                 match shell.try_wait() {
                     Ok(Some(status)) => { eprintln!("[INIT] Shell exited ({status}); restarting."); break; }
                     Ok(None) => thread::sleep(Duration::from_secs(2)),
