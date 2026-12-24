@@ -82,11 +82,11 @@ fn main() {
             eprintln!("[ERROR] Cannot create {directory}: {error}");
         }
     }
-    let _ = fs::write("/run/nextyos-boot.log", "[BOOT] nextyOS boot log\n");
     boot_step("proc filesystem", "proc", "/proc", Some("proc"), libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_NODEV, None);
     boot_step("sysfs filesystem", "sysfs", "/sys", Some("sysfs"), libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_NODEV, None);
     boot_step("devtmpfs filesystem", "devtmpfs", "/dev", Some("devtmpfs"), libc::MS_NOSUID, None);
     boot_step("run tmpfs filesystem", "tmpfs", "/run", Some("tmpfs"), libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755"));
+    let _ = fs::write("/run/nextyos-boot.log", "[BOOT] nextyOS boot log\n");
     let _ = fs::create_dir_all("/boot/efi");
     let esp_mounted = ["/dev/sda1", "/dev/vda1", "/dev/nvme0n1p1"].iter().any(|device| {
         mount_fs("EFI System Partition", device, "/boot/efi", Some("vfat"), 0, None).is_ok()

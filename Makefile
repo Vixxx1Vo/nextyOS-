@@ -74,6 +74,7 @@ rootfs: userspace c-tools
 	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/lib/modules $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp $(BUILD)/rootfs/boot/efi
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUSYBOX_BIN) --list | while IFS= read -r applet; do ln -sf busybox $(BUILD)/rootfs/bin/$applet; done
+	@ln -sf busybox $(BUILD)/rootfs/bin/sh
 	@install -m 0755 $(CARGO_OUT)/nexty-init $(BUILD)/rootfs/sbin/init
 	@ln -sf sbin/init $(BUILD)/rootfs/init
 	@install -m 0755 $(CARGO_OUT)/nextyfetch $(BUILD)/rootfs/bin/nextyfetch
