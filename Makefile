@@ -23,7 +23,7 @@ endif
 .PHONY: help check-host rust-target rescue watchdog-test kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu clean distclean
 
 help:
-	@printf '%s\n' 'check-host rust-target rescue watchdog-test kernel-fetch kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso test-qemu clean distclean'
+	@printf '%s\n' 'check-host rust-target rescue watchdog-test kernel-fetch kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu clean distclean'
 
 check-host:
 	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue grub-mkstandalone grub-editenv xorriso parted mkfs.vfat mcopy dd; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
