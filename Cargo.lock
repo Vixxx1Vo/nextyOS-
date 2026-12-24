@@ -13,6 +13,17 @@ version = "0.1.0"
 [[package]]
 name = "nexty-config"
 version = "0.1.0"
+dependencies = [
+ "nexty-i18n",
+]
+
+[[package]]
+name = "nexty-hwverify"
+version = "0.1.0"
+
+[[package]]
+name = "nexty-i18n"
+version = "0.1.0"
 
 [[package]]
 name = "nexty-init"
@@ -23,5 +34,16 @@ name = "nexty-snapshot"
 version = "0.1.0"
 
 [[package]]
+name = "nexty-watchdog"
+version = "0.1.0"
+
+[[package]]
+name = "nextypkg"
+version = "0.1.0"
+
+[[package]]
 name = "nextyfetch"
 version = "0.1.0"
+dependencies = [
+ "nexty-i18n",
+]
