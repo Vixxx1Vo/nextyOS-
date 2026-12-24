@@ -165,7 +165,42 @@ fn backend_command(backend: &str, package: &str) -> Result<(&'static str, Vec<St
     Ok((program, owned))
 }
 
+fn validate_backend_root(root: &Path, backend: &str) -> Result<(), String> {
+    let (program, _) = backend_command(backend, "validation-probe")?;
+    let relative = program.strip_prefix("/").unwrap_or(program);
+    let executable = root.join(relative);
+    let metadata = fs::metadata(&executable).map_err(|error| {
+        format!("package manager {program} is missing from target root {}: {error}", root.display())
+    })?;
+    if !metadata.is_file() {
+        return Err(format!("package manager path is not a regular file: {}", executable.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return Err(format!("package manager is not executable in target root: {}", executable.display()));
+        }
+    }
+    Ok(())
+}
+
+fn rollback_transaction<T>(transaction: &Path, cause: String) -> Result<T, String> {
+    match fs::remove_dir_all(transaction) {
+        Ok(()) => Err(format!("{cause}; transaction rolled back and upperdir discarded")),
+        Err(cleanup) if !transaction.exists() => {
+            Err(format!("{cause}; transaction directory was already removed"))
+        }
+        Err(cleanup) => Err(format!(
+            "{cause}; rollback cleanup failed ({cleanup}); transaction retained at {} for recovery",
+            transaction.display()
+        )),
+    }
+}
+
 fn install_transaction(backend: &str, package: &str, base: &Path) -> Result<PathBuf, String> {
+    // Fail before creating mounts or a transaction if the target root cannot run its own package manager.
+    validate_backend_root(base, backend)?;
     let state = Path::new("/var/lib/nextyos");
     let committed_root = state.join("overlay-layers").join(backend);
     let transactions = state.join("transactions");
@@ -217,15 +252,14 @@ fn install_transaction(backend: &str, package: &str, base: &Path) -> Result<Path
     })();
 
     if let Err(error) = result {
-        let _ = fs::remove_dir_all(&transaction);
-        return Err(format!("{error}; transaction rolled back and upperdir discarded"));
+        return rollback_transaction(&transaction, error);
     }
 
     let committed = committed_root.join(&id);
     fs::rename(&upper, &committed)
         .map_err(|e| format!("cannot commit overlay layer {}: {e}", committed.display()))?;
     let manifest = format!(
-        "format = 1\nbackend = \"{backend}\"\npackage = \"{package}\"\ncreated_unix_ns = {stamp}\nbase = {:?}\n",
+        "format = 2\nbackend = \"{backend}\"\npackage = \"{package}\"\ncreated_unix_ns = {stamp}\nbase = {:?}\nwhiteout_format = \"overlayfs-native\"\ncommit_method = \"same-filesystem-rename-preserves-xattrs\"\n",
         base.display().to_string()
     );
     fs::write(committed_root.join(format!("{id}.toml")), manifest)
@@ -319,6 +353,24 @@ mod tests {
         assert!(!valid_package_name("--root=/"));
         assert!(!valid_package_name("pkg;rm"));
         assert!(valid_package_name("libfoo-2.1"));
+    }
+
+    #[test]
+    fn rejects_missing_package_manager_before_chroot() {
+        let root = env::temp_dir().join(format!("nextypkg-root-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        assert!(validate_backend_root(&root, "apk").unwrap_err().contains("missing from target root"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_transaction_removes_its_uncommitted_upperdir() {
+        let root = env::temp_dir().join(format!("nextypkg-rollback-{}", std::process::id()));
+        fs::create_dir_all(root.join("upper")).unwrap();
+        fs::write(root.join("upper/partial-package-file"), b"partial").unwrap();
+        let result: Result<(), String> = rollback_transaction(&root, "simulated package manager failure".into());
+        assert!(result.unwrap_err().contains("rolled back"));
+        assert!(!root.exists());
     }
 
     #[test]
