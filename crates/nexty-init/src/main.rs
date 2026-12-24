@@ -1,4 +1,5 @@
 use std::{
+    ffi::CString,
     fs,
     io::{self, IsTerminal, Write},
     process::Command,
@@ -24,13 +25,28 @@ fn ask_skip(name: &str) -> bool {
     }
 }
 
-fn boot_step(name: &str, args: &[&str]) {
+fn mount_fs(name: &str, source: &str, target: &str, filesystem: Option<&str>, flags: libc::c_ulong, data: Option<&str>) -> io::Result<()> {
+    let source = CString::new(source)?;
+    let target = CString::new(target)?;
+    let filesystem = filesystem.map(CString::new).transpose()?;
+    let data = data.map(CString::new).transpose()?;
+    let filesystem_ptr = filesystem.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+    let data_ptr = data.as_ref().map_or(std::ptr::null(), |v| v.as_ptr().cast());
+    let result = unsafe { libc::mount(source.as_ptr(), target.as_ptr(), filesystem_ptr, flags, data_ptr) };
+    if result == 0 {
+        println!("[BOOT] {name}: OK");
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+fn boot_step(name: &str, source: &str, target: &str, filesystem: Option<&str>, flags: libc::c_ulong, data: Option<&str>) {
     loop {
-        println!("[BOOT] Starting {name} ...");
-        match Command::new("/bin/mount").args(args).status() {
-            Ok(status) if status.success() => { println!("[BOOT] {name}: OK"); return; }
-            Ok(status) => eprintln!("[ERROR] {name} exited with {status}"),
-            Err(error) => eprintln!("[ERROR] Failed to start {name}: {error}"),
+        println!("[BOOT] Mounting {name} via libc::mount ...");
+        match mount_fs(name, source, target, filesystem, flags, data) {
+            Ok(()) => return,
+            Err(error) => eprintln!("[ERROR] Failed to mount {name}: {error}"),
         }
         if ask_skip(name) { return; }
     }
@@ -67,14 +83,13 @@ fn main() {
         }
     }
     let _ = fs::write("/run/nextyos-boot.log", "[BOOT] nextyOS boot log\n");
-    boot_step("proc filesystem", &["-t", "proc", "proc", "/proc"]);
-    boot_step("sysfs filesystem", &["-t", "sysfs", "sysfs", "/sys"]);
-    boot_step("devtmpfs filesystem", &["-t", "devtmpfs", "devtmpfs", "/dev"]);
-    let _ = fs::create_dir_all("/run");
+    boot_step("proc filesystem", "proc", "/proc", Some("proc"), libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_NODEV, None);
+    boot_step("sysfs filesystem", "sysfs", "/sys", Some("sysfs"), libc::MS_NOSUID | libc::MS_NOEXEC | libc::MS_NODEV, None);
+    boot_step("devtmpfs filesystem", "devtmpfs", "/dev", Some("devtmpfs"), libc::MS_NOSUID, None);
+    boot_step("run tmpfs filesystem", "tmpfs", "/run", Some("tmpfs"), libc::MS_NOSUID | libc::MS_NODEV, Some("mode=0755"));
     let _ = fs::create_dir_all("/boot/efi");
     let esp_mounted = ["/dev/sda1", "/dev/vda1", "/dev/nvme0n1p1"].iter().any(|device| {
-        Command::new("/bin/mount").args(["-t", "vfat", device, "/boot/efi"]).status()
-            .map(|s| s.success()).unwrap_or(false)
+        mount_fs("EFI System Partition", device, "/boot/efi", Some("vfat"), 0, None).is_ok()
     });
     if esp_mounted {
         println!("[BOOT] Writable EFI System Partition mounted at /boot/efi.");
@@ -84,19 +99,17 @@ fn main() {
             let module_target = format!("/lib/modules/{release}");
             if std::path::Path::new(&module_source).is_dir() {
                 let _ = fs::create_dir_all(&module_target);
-                match Command::new("/bin/mount").args(["--bind", &module_source, &module_target]).status() {
-                    Ok(status) if status.success() => println!("[BOOT] On-demand kernel modules mounted from ESP."),
-                    Ok(status) => eprintln!("[BOOT] Kernel module bundle mount failed: {status}"),
-                    Err(error) => eprintln!("[BOOT] Cannot mount kernel module bundle: {error}"),
+                match mount_fs("kernel module bundle", &module_source, &module_target, None, libc::MS_BIND, None) {
+                    Ok(()) => println!("[BOOT] On-demand kernel modules mounted from ESP."),
+                    Err(error) => eprintln!("[BOOT] Kernel module bundle mount failed: {error}"),
                 }
             }
         }
         if std::path::Path::new("/boot/efi/firmware").is_dir() {
             let _ = fs::create_dir_all("/lib/firmware");
-            match Command::new("/bin/mount").args(["--bind", "/boot/efi/firmware", "/lib/firmware"]).status() {
-                Ok(status) if status.success() => println!("[BOOT] Optional firmware bundle mounted from ESP."),
-                Ok(status) => eprintln!("[BOOT] Firmware bundle mount failed: {status}"),
-                Err(error) => eprintln!("[BOOT] Cannot mount firmware bundle: {error}"),
+            match mount_fs("firmware bundle", "/boot/efi/firmware", "/lib/firmware", None, libc::MS_BIND, None) {
+                Ok(()) => println!("[BOOT] Optional firmware bundle mounted from ESP."),
+                Err(error) => eprintln!("[BOOT] Firmware bundle mount failed: {error}"),
             }
         }
     } else {
