@@ -29,7 +29,7 @@ use smithay::{
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            element::{surface::WaylandSurfaceRenderElement, Kind},
+            element::surface::WaylandSurfaceRenderElement,
             gles::GlesRenderer,
             multigpu::{gbm::GbmGlesBackend, GpuManager, MultiRenderer},
             utils::on_commit_buffer_handler,
@@ -47,7 +47,7 @@ use smithay::{
         pointer::{ButtonEvent, MotionEvent},
         Seat, SeatHandler, SeatState,
     },
-    output::{Mode as WaylandMode, Output, OutputHandler, PhysicalProperties},
+    output::{Mode as WaylandMode, Output, PhysicalProperties},
     reexports::{
         calloop::{
             generic::Generic,
@@ -72,6 +72,7 @@ use smithay::{
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
         },
+        output::OutputHandler,
         shm::{ShmHandler, ShmState},
         socket::ListeningSocketSource,
     },
