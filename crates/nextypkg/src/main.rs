@@ -1,4 +1,4 @@
-use std::{env, path::Path, process::{Command, ExitCode}};
+use std::{env, fs, path::Path, process::{Command, ExitCode}};
 
 fn usage() {
     eprintln!("nextypkg <apk|dnf|pacman> <package> [--root DIR]");
@@ -19,9 +19,19 @@ fn main() -> ExitCode {
     if !Path::new("/").join(&root).parent().is_some() { eprintln!("Invalid root"); return ExitCode::from(2); }
     if unsafe { libc_geteuid() } != 0 { eprintln!("nextypkg must run as root"); return ExitCode::from(1); }
 
-    let snapshot = Command::new("nexty-snapshot")
-        .arg("/etc/nextyos").arg("/var/lib/nextyos/snapshots").status();
-    match snapshot { Ok(s) if s.success() => {}, Ok(s) => { eprintln!("Snapshot failed: {s}"); return ExitCode::from(1); }, Err(e) => { eprintln!("Cannot run nexty-snapshot: {e}"); return ExitCode::from(1); } }
+    if let Err(error) = fs::create_dir_all(&root) { eprintln!("Cannot create layer root {root}: {error}"); return ExitCode::from(1); }
+    for (source, destination) in [
+        ("/etc/nextyos", "/var/lib/nextyos/snapshots/config"),
+        (root.as_str(), "/var/lib/nextyos/snapshots/package-layers"),
+    ] {
+        if !Path::new(source).is_dir() { continue; }
+        let snapshot = Command::new("nexty-snapshot").arg(source).arg(destination).status();
+        match snapshot {
+            Ok(s) if s.success() => {},
+            Ok(s) => { eprintln!("Snapshot failed: {s}"); return ExitCode::from(1); },
+            Err(e) => { eprintln!("Cannot run nexty-snapshot: {e}"); return ExitCode::from(1); }
+        }
+    }
 
     let (program, mut command) = match backend.as_str() {
         "apk" => { let mut c = Command::new("apk"); c.args(["--root", &root, "add", &package]); ("apk", c) },
