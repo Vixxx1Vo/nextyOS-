@@ -61,6 +61,11 @@ fn has_cmdline_flag(flag: &str) -> bool {
 
 fn main() {
     println!("[BOOT] nextyOS init starting (PID 1)");
+    for directory in ["/proc", "/sys", "/dev", "/run", "/boot", "/boot/efi"] {
+        if let Err(error) = fs::create_dir_all(directory) {
+            eprintln!("[ERROR] Cannot create {directory}: {error}");
+        }
+    }
     let _ = fs::write("/run/nextyos-boot.log", "[BOOT] nextyOS boot log\n");
     boot_step("proc filesystem", &["-t", "proc", "proc", "/proc"]);
     boot_step("sysfs filesystem", &["-t", "sysfs", "sysfs", "/sys"]);
