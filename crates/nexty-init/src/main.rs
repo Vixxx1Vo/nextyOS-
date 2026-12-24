@@ -42,6 +42,16 @@ fn main() {
     boot_step("sysfs filesystem", &["-t", "sysfs", "sysfs", "/sys"]);
     boot_step("devtmpfs filesystem", &["-t", "devtmpfs", "devtmpfs", "/dev"]);
     let _ = fs::create_dir_all("/run");
+    let _ = fs::create_dir_all("/boot/efi");
+    let esp_mounted = ["/dev/sda1", "/dev/vda1", "/dev/nvme0n1p1"].iter().any(|device| {
+        Command::new("/bin/mount").args(["-t", "vfat", device, "/boot/efi"]).status()
+            .map(|s| s.success()).unwrap_or(false)
+    });
+    if esp_mounted {
+        println!("[BOOT] Writable EFI System Partition mounted at /boot/efi.");
+    } else {
+        eprintln!("[ERROR] Writable ESP not found; boot success will not be recorded.");
+    }
 
     let heartbeat = "/run/nextyos-init.heartbeat";
     let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
@@ -60,7 +70,7 @@ fn main() {
         let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
         match Command::new("/bin/sh").spawn() {
             Ok(mut shell) => {
-                let _ = Command::new("/bin/nexty-watchdog").arg("mark-success").arg("/boot/grub/grubenv").status();
+                let _ = Command::new("/bin/nexty-watchdog").arg("mark-success").arg("/boot/efi/EFI/BOOT/grubenv").status();
                 loop {
                 let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
                 match shell.try_wait() {

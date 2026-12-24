@@ -35,9 +35,7 @@ fn keepalive(fd: i32) -> io::Result<()> {
 }
 
 fn mark_success(grubenv: &str) -> io::Result<()> {
-    let status = Command::new("grub-editenv").arg(grubenv).args(["unset", "boot_pending"]).status()?;
-    if !status.success() { return Err(io::Error::other(format!("grub-editenv exited with {status}"))); }
-    let status = Command::new("grub-editenv").arg(grubenv).args(["set", "boot_success=1"]).status()?;
+    let status = Command::new("grub-editenv").arg(grubenv).args(["set", "boot_pending=0", "boot_success=1"]).status()?;
     if !status.success() { return Err(io::Error::other(format!("grub-editenv exited with {status}"))); }
     println!("Boot success recorded; next GRUB boot uses the normal entry.");
     Ok(())

@@ -20,13 +20,13 @@ ifeq ($(RUST_TARGET),x86_64-unknown-linux-musl)
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER ?= musl-gcc
 endif
 
-.PHONY: help check-host rust-target rescue watchdog-test kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso test-qemu clean distclean
+.PHONY: help check-host rust-target rescue watchdog-test kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu clean distclean
 
 help:
 	@printf '%s\n' 'check-host rust-target rescue watchdog-test kernel-fetch kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso test-qemu clean distclean'
 
 check-host:
-	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue grub-editenv xorriso; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
+	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue grub-mkstandalone grub-editenv xorriso parted mkfs.vfat mcopy dd; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
 	@rustc --version
 	@cargo --version
 
@@ -68,7 +68,7 @@ c-tools:
 rootfs: userspace c-tools
 	@test -x $(BUSYBOX_BIN) || { echo "Static BusyBox required; set BUSYBOX_BIN=/path/to/static/busybox" >&2; exit 1; }
 	@ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable" || { echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; }
-	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp
+	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp $(BUILD)/rootfs/boot/efi
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
 	@install -m 0755 $(CARGO_OUT)/nexty-init $(BUILD)/rootfs/sbin/init
@@ -106,6 +106,31 @@ $(ISO_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
 	@grub-editenv $(BUILD)/iso-root/boot/grub/grubenv create
 	@grub-mkrescue -o $@ $(BUILD)/iso-root
 	@echo "ISO created: $@"
+
+DISK_IMAGE := $(BUILD)/nextyOS-disk.img
+ESP_IMAGE := $(BUILD)/nextyOS-esp.fat
+GRUB_EFI := $(BUILD)/BOOTX64.EFI
+
+disk-image: $(DISK_IMAGE)
+
+$(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
+	@mkdir -p $(BUILD)/esp-tree/EFI/BOOT $(BUILD)/esp-tree/boot
+	@printf '%s\\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($root)/EFI/BOOT' 'configfile $prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
+	@grub-mkstandalone --directory=/usr/lib/grub/x86_64-efi --format=x86_64-efi --output=$(GRUB_EFI) --modules="part_gpt fat normal search configfile linux multiboot2 serial" "boot/grub/grub.cfg=$(BUILD)/grub-embed.cfg"
+	@cp boot/grub.cfg $(BUILD)/esp-tree/EFI/BOOT/grub.cfg
+	@grub-editenv $(BUILD)/esp-tree/EFI/BOOT/grubenv create
+	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/esp-tree/boot/vmlinuz-nextyos
+	@cp $(BUILD)/initramfs.cpio.gz $(BUILD)/esp-tree/boot/initramfs-nextyos.cpio.gz
+	@cp $(BUILD)/rescue-kernel.elf $(BUILD)/esp-tree/boot/rescue.bin
+	@cp $(GRUB_EFI) $(BUILD)/esp-tree/EFI/BOOT/BOOTX64.EFI
+	@truncate -s 255M $(ESP_IMAGE)
+	@mkfs.vfat -F 32 -n NEXTYESP $(ESP_IMAGE)
+	@mcopy -i $(ESP_IMAGE) -s $(BUILD)/esp-tree/EFI ::/
+	@mcopy -i $(ESP_IMAGE) -s $(BUILD)/esp-tree/boot ::/
+	@truncate -s 512M $@
+	@parted -s $@ mklabel gpt mkpart ESP fat32 1MiB 256MiB set 1 esp on
+	@dd if=$(ESP_IMAGE) of=$@ bs=1M seek=1 conv=notrunc status=none
+	@echo "Writable GPT/ESP disk image created: $@"
 
 test-qemu:
 	@test -s "$(ISO_IMAGE)" || { echo "ISO missing; run make iso first: $(ISO_IMAGE)" >&2; exit 1; }
