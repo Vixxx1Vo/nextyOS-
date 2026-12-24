@@ -153,7 +153,13 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 test-watchdog-qemu: $(DISK_IMAGE)
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
 	@rm -f $(BUILD)/qemu-watchdog.log
-	@set +e; timeout 75 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log -append "nextyos.test_watchdog=1"; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@dd if=$(DISK_IMAGE) of=$(BUILD)/watchdog-esp.fat bs=1M skip=1 count=255 status=none
+	@mcopy -i $(BUILD)/watchdog-esp.fat ::/EFI/BOOT/grub.cfg $(BUILD)/watchdog-grub.cfg
+	@sed -i 's/panic=10/panic=10 nextyos.test_watchdog=1/' $(BUILD)/watchdog-grub.cfg
+	@mcopy -o -i $(BUILD)/watchdog-esp.fat $(BUILD)/watchdog-grub.cfg ::/EFI/BOOT/grub.cfg
+	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-watchdog-test.img
+	@dd if=$(BUILD)/watchdog-esp.fat of=$(BUILD)/nextyOS-watchdog-test.img bs=1M seek=1 conv=notrunc status=none
+	@set +e; timeout 75 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-watchdog-test.img -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log; rc=$?; set -e; test $rc -eq 124 -o $rc -eq 0
 	@grep -q "PID 1 heartbeat intentionally frozen" $(BUILD)/qemu-watchdog.log
 	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-watchdog.log
 	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-watchdog.log
