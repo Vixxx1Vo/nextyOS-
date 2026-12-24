@@ -1,6 +1,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
+    let catalog = nexty_i18n::system_catalog();
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && args[1] == "language" {
         let lang = &args[2];
@@ -19,9 +20,9 @@ fn main() {
             eprintln!("Cannot write language setting: {e}");
             std::process::exit(1);
         }
-        println!("Language set to {lang}");
+        println!("{}", catalog.get("language_set").unwrap_or("Language set to {lang}").replace("{lang}", lang));
         return;
     }
-    println!("nexty-config: language <en|zh|ru|de>");
+    println!("{}", catalog.get("config_usage").unwrap_or("nexty-config: language <en|zh|ru|de>"));
     println!("Display refresh policy and NPU settings are not implemented yet.");
 }
