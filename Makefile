@@ -93,26 +93,29 @@ firmware-install: rootfs
 	@test -d "$(FIRMWARE_DIR)" || { echo "Firmware directory missing: $(FIRMWARE_DIR)" >&2; exit 1; }
 	@cp -a "$(FIRMWARE_DIR)/." "$(BUILD)/rootfs/lib/firmware/"
 
-iso: kernel-build modules-install firmware-install rescue
+ISO_IMAGE := $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso
+
+iso: $(ISO_IMAGE)
+
+$(ISO_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
 	@mkdir -p $(BUILD)/iso-root/boot/grub
 	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/iso-root/boot/vmlinuz-nextyos
 	@cp $(BUILD)/initramfs.cpio.gz $(BUILD)/iso-root/boot/initramfs-nextyos.cpio.gz
 	@cp $(BUILD)/rescue-kernel.elf $(BUILD)/iso-root/boot/rescue.bin
 	@cp boot/grub.cfg $(BUILD)/iso-root/boot/grub/grub.cfg
 	@grub-editenv $(BUILD)/iso-root/boot/grub/grubenv create
-	@grub-mkrescue -o $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso $(BUILD)/iso-root
-	@echo "ISO created: $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso"
+	@grub-mkrescue -o $@ $(BUILD)/iso-root
+	@echo "ISO created: $@"
 
-test-qemu: iso
+test-qemu: $(ISO_IMAGE)
 	@command -v qemu-system-x86_64 >/dev/null || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
-	@set +e; timeout 45 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso -device usb-ehci,id=ehci -device usb-kbd -device isa-pcspk -device i6300esb -display none -monitor none -serial file:$(BUILD)/qemu-linux.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-linux.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "System is ready." $(BUILD)/qemu-linux.log
+	@set +e; timeout 45 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(ISO_IMAGE) -device usb-ehci,id=ehci -device usb-kbd -device isa-pcspk -device i6300esb -display none -monitor none -serial file:$(BUILD)/qemu-linux.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-linux.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "System is ready." $(BUILD)/qemu-linux.log
 	@rm -rf $(BUILD)/iso-rescue-root
 	@cp -a $(BUILD)/iso-root $(BUILD)/iso-rescue-root
 	@grub-editenv $(BUILD)/iso-rescue-root/boot/grub/grubenv set boot_pending=1
 	@grub-mkrescue -o $(BUILD)/nextyOS-rescue-test.iso $(BUILD)/iso-rescue-root
 	@set +e; timeout 20 qemu-system-x86_64 -machine q35,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-rescue-test.iso -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-rescue.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log
-
 clean:
 	@rm -rf $(BUILD) target c/nexty-hwprobe
 
