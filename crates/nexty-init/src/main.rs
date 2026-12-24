@@ -44,7 +44,7 @@ fn main() {
     let _ = fs::create_dir_all("/run");
 
     let heartbeat = "/run/nextyos-init.heartbeat";
-    let _ = fs::write(heartbeat, format!("{}\\n", std::process::id()));
+    let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
     if std::path::Path::new("/dev/watchdog").exists() {
         match Command::new("/bin/nexty-watchdog")
             .arg("/dev/watchdog").arg("/run/nextyos-init.heartbeat").spawn() {
@@ -61,9 +61,17 @@ fn main() {
     let catalog = nexty_i18n::system_catalog();
     println!("{}", catalog.get("boot_ready").unwrap_or("System is ready."));
     loop {
-        match Command::new("/bin/sh").status() {
-            Ok(status) => eprintln!("[INIT] Shell exited ({status}); restarting in 1s."),
-            Err(error) => eprintln!("[INIT] Cannot start /bin/sh: {error}; retrying in 5s."),
+        let _ = fs::write(heartbeat, format!("{}\\n", std::process::id()));
+        match Command::new("/bin/sh").spawn() {
+            Ok(mut shell) => loop {
+                let _ = fs::write(heartbeat, format!("{}\\n", std::process::id()));
+                match shell.try_wait() {
+                    Ok(Some(status)) => { eprintln!("[INIT] Shell exited ({status}); restarting."); break; }
+                    Ok(None) => thread::sleep(Duration::from_secs(2)),
+                    Err(error) => { eprintln!("[INIT] Failed to wait for shell: {error}"); break; }
+                }
+            },
+            Err(error) => eprintln!("[INIT] Cannot start /bin/sh: {error}"),
         }
         thread::sleep(Duration::from_secs(1));
     }
