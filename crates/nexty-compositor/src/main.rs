@@ -188,7 +188,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     );
 
     // DrmScanner reads the real connector/CRTC topology from this DRM device.
-    let mut drm_scanner = smithay_drm_extras::drm_scanner::DrmScanner::new();
+    let mut drm_scanner = smithay_drm_extras::drm_scanner::DrmScanner::<
+        smithay_drm_extras::drm_scanner::SimpleCrtcMapper,
+    >::new();
     let scan = drm_scanner.scan_connectors(output_manager.device())?;
     let requested_hz = selected_refresh_hz();
     let (connector_info, crtc_handle) = scan
