@@ -37,7 +37,7 @@ fn keepalive(fd: i32) -> io::Result<()> {
 }
 
 fn mark_success(grubenv: &str) -> io::Result<()> {
-    const HEADER: &[u8] = b"# GRUB Environment Block\\n";
+    const HEADER: &[u8] = b"# GRUB Environment Block\n";
     const BLOCK_SIZE: usize = 1024;
     let path = Path::new(grubenv);
     let current = fs::read(path)?;
@@ -46,7 +46,7 @@ fn mark_success(grubenv: &str) -> io::Result<()> {
     }
 
     let mut variables = BTreeMap::<String, String>::new();
-    for raw in current.split(|byte| *byte == b'\\n').skip(1) {
+    for raw in current.split(|byte| *byte == b'\n').skip(1) {
         if raw.is_empty() || raw.first() == Some(&b'#') { continue; }
         let line = std::str::from_utf8(raw)
             .map_err(|_| io::Error::other("GRUB environment contains non-UTF-8 data"))?;
@@ -60,13 +60,13 @@ fn mark_success(grubenv: &str) -> io::Result<()> {
     let mut updated = Vec::with_capacity(BLOCK_SIZE);
     updated.extend_from_slice(HEADER);
     for (key, value) in variables {
-        if key.contains('=') || key.contains('\\n') || value.contains('\\n') {
+        if key.contains('=') || key.contains('\n') || value.contains('\n') {
             return Err(io::Error::other("invalid key/value in GRUB environment"));
         }
         updated.extend_from_slice(key.as_bytes());
         updated.push(b'=');
         updated.extend_from_slice(value.as_bytes());
-        updated.push(b'\\n');
+        updated.push(b'\n');
     }
     if updated.len() > BLOCK_SIZE {
         return Err(io::Error::other("GRUB environment block is full"));
@@ -163,14 +163,14 @@ mod grubenv_tests {
     #[test]
     fn mark_success_updates_grub_environment_block() {
         let path = std::env::temp_dir().join(format!("nextyos-grubenv-{}", std::process::id()));
-        let mut data = b"# GRUB Environment Block\\nboot_pending=1\\ncustom=value\\n".to_vec();
+        let mut data = b"# GRUB Environment Block\nboot_pending=1\ncustom=value\n".to_vec();
         data.resize(1024, b'#');
         fs::write(&path, data).unwrap();
         mark_success(path.to_str().unwrap()).unwrap();
         let result = fs::read_to_string(&path).unwrap();
-        assert!(result.contains("boot_pending=0\\n"));
-        assert!(result.contains("boot_success=1\\n"));
-        assert!(result.contains("custom=value\\n"));
+        assert!(result.contains("boot_pending=0\n"));
+        assert!(result.contains("boot_success=1\n"));
+        assert!(result.contains("custom=value\n"));
         fs::remove_file(path).unwrap();
     }
 }
