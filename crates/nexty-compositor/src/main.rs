@@ -21,7 +21,6 @@ use smithay::{
             DrmDevice, DrmDeviceFd, DrmEvent, DrmNode,
         },
         egl::{context::ContextPriority, EGLDevice, EGLDisplay},
-        input::InputEvent,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             element::{
@@ -30,7 +29,6 @@ use smithay::{
             },
             gles::GlesRenderer,
             multigpu::{gbm::GbmGlesBackend, GpuManager, MultiRenderer},
-            ImportEgl,
         },
         session::{
             libseat::LibSeatSession,
@@ -42,7 +40,7 @@ use smithay::{
     output::{Mode as WaylandMode, Output, PhysicalProperties},
     reexports::{
         calloop::EventLoop,
-        drm::control::{Device as DrmControlDevice, ModeTypeFlags},
+        drm::control::ModeTypeFlags,
         input::Libinput,
         rustix::fs::OFlags,
         wayland_server::Display,
@@ -262,7 +260,9 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let mut libinput =
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
-    libinput.udev_assign_seat(&seat)?;
+    libinput
+        .udev_assign_seat(&seat)
+        .map_err(|_| "libinput could not assign the active seat")?;
     let input_backend = LibinputInputBackend::new(libinput.clone());
 
     let mut runtime = Runtime {
@@ -277,7 +277,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
 
     event_loop.handle().insert_source(input_backend, |event, _, state| {
-        let _event: InputEvent = event;
+        let _ = event;
         state.dirty = true;
     })?;
 
