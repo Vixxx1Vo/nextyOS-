@@ -124,7 +124,7 @@ fn main() {
             run_watchdog(&device, &heartbeat, timeout)
         }
         "mark-success" => {
-            let grubenv = args.next().unwrap_or_else(|| "/boot/grub/grubenv".into());
+            let grubenv = args.next().unwrap_or_else(|| "/boot/efi/EFI/BOOT/grubenv".into());
             mark_success(&grubenv)
         }
         "self-test" => self_test(),
