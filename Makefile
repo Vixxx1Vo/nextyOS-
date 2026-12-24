@@ -206,6 +206,8 @@ test-lowmem-qemu: $(DISK_IMAGE)
 	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-lowmem-linux.log
 	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-lowmem-linux.log
 	@grep -Fq "[INIT] Interactive terminal ready" $(BUILD)/qemu-lowmem-linux.log
+	@grep -Fq "[LOWMEM] MemTotal:" $(BUILD)/qemu-lowmem-linux.log
+	@! grep -Eiq 'Out of memory|oom-kill|Killed process' $(BUILD)/qemu-lowmem-linux.log
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/lowmem-rescue-esp.fat bs=1M skip=1 count=255 status=none
 	@grub-editenv $(BUILD)/lowmem-rescue-grubenv create
 	@grub-editenv $(BUILD)/lowmem-rescue-grubenv set boot_pending=1
@@ -215,6 +217,7 @@ test-lowmem-qemu: $(DISK_IMAGE)
 	@set +e; timeout 25 qemu-system-x86_64 -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-rescue.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-lowmem-rescue.log
 	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-lowmem-rescue.log
+	@! grep -Eiq 'Out of memory|oom-kill|Killed process' $(BUILD)/qemu-lowmem-rescue.log
 	@echo "32 MiB Linux + Rescue acceptance checks passed."
 
 clean:

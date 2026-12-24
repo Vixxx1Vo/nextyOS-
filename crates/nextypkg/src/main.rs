@@ -188,7 +188,7 @@ fn validate_backend_root(root: &Path, backend: &str) -> Result<(), String> {
 fn rollback_transaction<T>(transaction: &Path, cause: String) -> Result<T, String> {
     match fs::remove_dir_all(transaction) {
         Ok(()) => Err(format!("{cause}; transaction rolled back and upperdir discarded")),
-        Err(cleanup) if !transaction.exists() => {
+        Err(_cleanup) if !transaction.exists() => {
             Err(format!("{cause}; transaction directory was already removed"))
         }
         Err(cleanup) => Err(format!(
