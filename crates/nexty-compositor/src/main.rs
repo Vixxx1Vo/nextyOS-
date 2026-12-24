@@ -41,7 +41,7 @@ use smithay::{
         },
         udev::{UdevBackend, UdevEvent},
     },
-    desktop::{Space, Window, WindowSurfaceType},
+    desktop::{PopupKind, PopupManager, Space, Window, WindowSurfaceType},
     input::{
         keyboard::FilterResult,
         pointer::{ButtonEvent, MotionEvent},
@@ -66,11 +66,12 @@ use smithay::{
     wayland::{
         buffer::BufferHandler,
         compositor::{
-            get_parent, is_sync_subsurface, CompositorClientState, CompositorHandler,
+            get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler,
             CompositorState,
         },
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            XdgToplevelSurfaceData,
         },
         output::OutputHandler,
         shm::{ShmHandler, ShmState},
@@ -125,6 +126,7 @@ struct Runtime {
     shm_state: ShmState,
     seat_state: SeatState<Runtime>,
     seat: Seat<Runtime>,
+    popups: PopupManager,
     start_time: std::time::Instant,
     dirty: bool,
 }
@@ -169,6 +171,7 @@ impl Runtime {
             shm_state,
             seat_state,
             seat,
+            popups: PopupManager::default(),
             start_time: std::time::Instant::now(),
             dirty: true,
         }
@@ -312,6 +315,7 @@ impl Runtime {
                         );
                     });
                     self.space.refresh();
+                    self.popups.cleanup();
                     let _ = self.display_handle.flush_clients();
                 }
             }
@@ -382,6 +386,33 @@ impl CompositorHandler for Runtime {
                 window.on_commit();
             }
         }
+        if let Some(window) = self
+            .space
+            .elements()
+            .find(|window| window.toplevel().unwrap().wl_surface() == surface)
+            .cloned()
+        {
+            let initial_configure_sent = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .initial_configure_sent
+            });
+            if !initial_configure_sent {
+                window.toplevel().unwrap().send_configure();
+            }
+        }
+        self.popups.commit(surface);
+        if let Some(popup) = self.popups.find_popup(surface) {
+            if let PopupKind::Xdg(xdg) = popup {
+                if !xdg.is_initial_configure_sent() {
+                    let _ = xdg.send_configure();
+                }
+            }
+        }
         self.dirty = true;
     }
 }
@@ -407,7 +438,8 @@ impl XdgShellHandler for Runtime {
         self.dirty = true;
     }
 
-    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        let _ = self.popups.track_popup(PopupKind::Xdg(surface));
         self.dirty = true;
     }
 
@@ -415,8 +447,13 @@ impl XdgShellHandler for Runtime {
         &mut self,
         _surface: PopupSurface,
         _positioner: PositionerState,
-        _token: u32,
+        token: u32,
     ) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        surface.send_repositioned(token);
         self.dirty = true;
     }
 
