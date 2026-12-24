@@ -12,6 +12,8 @@ RUST_TARGET ?= x86_64-unknown-linux-musl
 CARGO_OUT := target/$(RUST_TARGET)/release
 BUSYBOX_BIN ?= /usr/bin/busybox
 FIRMWARE_DIR ?= /lib/firmware
+FIRMWARE_FILES ?=
+MODULES_ROOT := $(BUILD)/modules-root
 OVMF_CODE ?= /usr/share/OVMF/OVMF_CODE.fd
 CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
@@ -68,7 +70,7 @@ c-tools:
 rootfs: userspace c-tools
 	@test -x $(BUSYBOX_BIN) || { echo "Static BusyBox required; set BUSYBOX_BIN=/path/to/static/busybox" >&2; exit 1; }
 	@ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable" || { echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; }
-	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp $(BUILD)/rootfs/boot/efi
+	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/lib/modules $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp $(BUILD)/rootfs/boot/efi
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
 	@install -m 0755 $(CARGO_OUT)/nexty-init $(BUILD)/rootfs/sbin/init
@@ -87,11 +89,19 @@ rootfs: userspace c-tools
 	@cd $(BUILD)/rootfs && find . -print0 | cpio --null -o --format=newc | gzip -9 > ../initramfs.cpio.gz
 
 modules-install: kernel-build rootfs
-	@$(MAKE) -C $(KERNEL_SRC) ARCH=x86_64 INSTALL_MOD_PATH="$(CURDIR)/$(BUILD)/rootfs" modules_install
+	@rm -rf $(MODULES_ROOT)
+	@mkdir -p $(MODULES_ROOT)
+	@$(MAKE) -C $(KERNEL_SRC) ARCH=x86_64 INSTALL_MOD_PATH="$(CURDIR)/$(MODULES_ROOT)" INSTALL_MOD_STRIP=1 modules_install
+	@rm -f $(MODULES_ROOT)/lib/modules/$(KERNEL_VERSION)/build $(MODULES_ROOT)/lib/modules/$(KERNEL_VERSION)/source
+	@echo "Kernel modules staged outside initramfs to preserve the 32 MiB RAM budget."
 
 firmware-install: rootfs
-	@test -d "$(FIRMWARE_DIR)" || { echo "Firmware directory missing: $(FIRMWARE_DIR)" >&2; exit 1; }
-	@echo "Firmware staging is intentionally deferred from the 32 MiB initramfs profile; install device-specific firmware in a persistent root filesystem."
+	@mkdir -p $(BUILD)/firmware
+	@if [ -n "$(FIRMWARE_FILES)" ]; then \
+	  test -d "$(FIRMWARE_DIR)" || { echo "Firmware directory missing: $(FIRMWARE_DIR)" >&2; exit 1; }; \
+	  for f in $(FIRMWARE_FILES); do install -D "$(FIRMWARE_DIR)/$f" "$(BUILD)/firmware/$f"; done; \
+	fi
+	@echo "Only explicitly selected firmware files are staged outside initramfs."
 
 ISO_IMAGE := $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso
 
@@ -102,6 +112,9 @@ $(ISO_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
 	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/iso-root/boot/vmlinuz-nextyos
 	@cp $(BUILD)/initramfs.cpio.gz $(BUILD)/iso-root/boot/initramfs-nextyos.cpio.gz
 	@cp $(BUILD)/rescue-kernel.elf $(BUILD)/iso-root/boot/rescue.bin
+	@mkdir -p $(BUILD)/iso-root/lib $(BUILD)/iso-root/firmware
+	@cp -a $(MODULES_ROOT)/lib/modules $(BUILD)/iso-root/lib/
+	@if [ -d $(BUILD)/firmware ]; then cp -a $(BUILD)/firmware/. $(BUILD)/iso-root/firmware/; fi
 	@cp boot/grub.cfg $(BUILD)/iso-root/boot/grub/grub.cfg
 	@grub-editenv $(BUILD)/iso-root/boot/grub/grubenv create
 	@grub-mkrescue -o $@ $(BUILD)/iso-root
@@ -126,11 +139,16 @@ $(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cf
 	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/esp-tree/boot/vmlinuz-nextyos
 	@cp $(BUILD)/initramfs.cpio.gz $(BUILD)/esp-tree/boot/initramfs-nextyos.cpio.gz
 	@cp $(BUILD)/rescue-kernel.elf $(BUILD)/esp-tree/boot/rescue.bin
+	@mkdir -p $(BUILD)/esp-tree/modules $(BUILD)/esp-tree/firmware
+	@cp -a $(MODULES_ROOT)/lib/modules $(BUILD)/esp-tree/modules/
+	@if [ -d $(BUILD)/firmware ]; then cp -a $(BUILD)/firmware/. $(BUILD)/esp-tree/firmware/; fi
 	@cp $(GRUB_EFI) $(BUILD)/esp-tree/EFI/BOOT/BOOTX64.EFI
 	@truncate -s 255M $(ESP_IMAGE)
 	@mkfs.vfat -F 32 -n NEXTYESP $(ESP_IMAGE)
 	@mcopy -i $(ESP_IMAGE) -s $(BUILD)/esp-tree/EFI ::/
 	@mcopy -i $(ESP_IMAGE) -s $(BUILD)/esp-tree/boot ::/
+	@mcopy -i $(ESP_IMAGE) -s $(BUILD)/esp-tree/modules ::/
+	@if [ -d $(BUILD)/esp-tree/firmware ]; then mcopy -i $(ESP_IMAGE) -s $(BUILD)/esp-tree/firmware ::/; fi
 	@truncate -s 512M $@
 	@parted -s $@ mklabel gpt mkpart ESP fat32 1MiB 256MiB set 1 esp on
 	@dd if=$(ESP_IMAGE) of=$@ bs=1M seek=1 conv=notrunc status=none

@@ -73,6 +73,27 @@ fn main() {
     });
     if esp_mounted {
         println!("[BOOT] Writable EFI System Partition mounted at /boot/efi.");
+        if let Ok(output) = Command::new("/bin/uname").arg("-r").output() {
+            let release = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            let module_source = format!("/boot/efi/modules/{release}");
+            let module_target = format!("/lib/modules/{release}");
+            if std::path::Path::new(&module_source).is_dir() {
+                let _ = fs::create_dir_all(&module_target);
+                match Command::new("/bin/mount").args(["--bind", &module_source, &module_target]).status() {
+                    Ok(status) if status.success() => println!("[BOOT] On-demand kernel modules mounted from ESP."),
+                    Ok(status) => eprintln!("[BOOT] Kernel module bundle mount failed: {status}"),
+                    Err(error) => eprintln!("[BOOT] Cannot mount kernel module bundle: {error}"),
+                }
+            }
+        }
+        if std::path::Path::new("/boot/efi/firmware").is_dir() {
+            let _ = fs::create_dir_all("/lib/firmware");
+            match Command::new("/bin/mount").args(["--bind", "/boot/efi/firmware", "/lib/firmware"]).status() {
+                Ok(status) if status.success() => println!("[BOOT] Optional firmware bundle mounted from ESP."),
+                Ok(status) => eprintln!("[BOOT] Firmware bundle mount failed: {status}"),
+                Err(error) => eprintln!("[BOOT] Cannot mount firmware bundle: {error}"),
+            }
+        }
     } else {
         eprintln!("[ERROR] Writable ESP not found; boot success will not be recorded.");
     }
