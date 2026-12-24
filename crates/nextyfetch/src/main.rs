@@ -11,6 +11,7 @@ fn read(path: &str) -> String {
 }
 
 fn main() {
+    let catalog = nexty_i18n::system_catalog();
     let pretty = fs::read_to_string("/etc/os-release")
         .ok()
         .and_then(|s| s.lines().find(|l| l.starts_with("PRETTY_NAME=")).map(str::to_owned))
@@ -25,5 +26,7 @@ fn main() {
     println!("  Memory: {total}");
     println!("  NPU devices: {accel}");
     println!("  Display policy: event-driven (compositor integration pending)");
+    println!("  Language: {}", catalog.language());
+    if let Some(message) = catalog.get("boot_ready") { println!("  {message}"); }
     println!("  Architecture: {}", std::env::consts::ARCH);
 }
