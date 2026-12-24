@@ -21,6 +21,7 @@ mb2_header_start:
 .long 1024
 .long 768
 .long 32
+.balign 8
 .short 0
 .short 0
 .long 8

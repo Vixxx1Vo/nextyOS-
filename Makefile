@@ -75,6 +75,7 @@ rootfs: userspace c-tools
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
 	@install -m 0755 $(CARGO_OUT)/nexty-init $(BUILD)/rootfs/sbin/init
+	@ln -sf sbin/init $(BUILD)/rootfs/init
 	@install -m 0755 $(CARGO_OUT)/nextyfetch $(BUILD)/rootfs/bin/nextyfetch
 	@install -m 0755 $(CARGO_OUT)/kot $(BUILD)/rootfs/bin/kot
 	@install -m 0755 $(CARGO_OUT)/nexty-beep $(BUILD)/rootfs/bin/nexty-beep
