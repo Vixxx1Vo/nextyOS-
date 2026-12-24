@@ -55,7 +55,7 @@ fn run_watchdog(device: &str, heartbeat: &str, timeout: u64) -> io::Result<()> {
             eprintln!("PID 1 heartbeat expired; withholding WDIOC_KEEPALIVE so hardware resets the machine.");
             loop { thread::sleep(Duration::from_secs(60)); }
         }
-        file.write_all(&[0])?;
+        keepalive(fd)?;
         thread::sleep(Duration::from_secs((configured as u64 / 3).max(1)));
     }
 }
