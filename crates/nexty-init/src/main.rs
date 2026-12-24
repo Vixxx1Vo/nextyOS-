@@ -1,23 +1,43 @@
-use std::{io::{self, Write}, process::Command, thread, time::Duration};
+use std::{
+    io::{self, IsTerminal, Write},
+    process::Command,
+    thread,
+    time::Duration,
+};
 
 fn ask_skip(name: &str) -> bool {
-    print!("[ERROR] Skip failed step {name}? [Y/N] ");
-    let _ = io::stdout().flush();
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer).is_ok() && answer.trim().eq_ignore_ascii_case("y")
+    if !io::stdin().is_terminal() {
+        eprintln!("[BOOT] No interactive console; continuing without {name}.");
+        return true;
+    }
+    loop {
+        print!("[ERROR] Skip failed step {name}? [Y/N] ");
+        let _ = io::stdout().flush();
+        let mut answer = String::new();
+        if io::stdin().read_line(&mut answer).is_err() {
+            return true;
+        }
+        match answer.trim().to_ascii_lowercase().as_str() {
+            "y" | "yes" => return true,
+            "n" | "no" => return false,
+            _ => println!("[BOOT] Please answer Y or N."),
+        }
+    }
 }
 
 fn boot_step(name: &str, args: &[&str]) {
-    println!("[BOOT] Starting {name} ...");
-    match Command::new("/bin/mount").args(args).status() {
-        Ok(status) if status.success() => println!("[BOOT] {name}: OK"),
-        Ok(status) => {
-            eprintln!("[ERROR] {name} exited with {status}");
-            let _ = ask_skip(name);
+    loop {
+        println!("[BOOT] Starting {name} ...");
+        match Command::new("/bin/mount").args(args).status() {
+            Ok(status) if status.success() => {
+                println!("[BOOT] {name}: OK");
+                return;
+            }
+            Ok(status) => eprintln!("[ERROR] {name} exited with {status}"),
+            Err(error) => eprintln!("[ERROR] Failed to start {name}: {error}"),
         }
-        Err(error) => {
-            eprintln!("[ERROR] Failed to start {name}: {error}");
-            let _ = ask_skip(name);
+        if ask_skip(name) {
+            return;
         }
     }
 }
