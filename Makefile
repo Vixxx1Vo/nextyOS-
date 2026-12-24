@@ -73,7 +73,7 @@ rootfs: userspace c-tools
 	@ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable" || { echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; }
 	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/lib/modules $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp $(BUILD)/rootfs/boot/efi
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
-	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
+	@$(BUSYBOX_BIN) --list | while IFS= read -r applet; do ln -sf busybox $(BUILD)/rootfs/bin/$applet; done
 	@install -m 0755 $(CARGO_OUT)/nexty-init $(BUILD)/rootfs/sbin/init
 	@ln -sf sbin/init $(BUILD)/rootfs/init
 	@install -m 0755 $(CARGO_OUT)/nextyfetch $(BUILD)/rootfs/bin/nextyfetch
