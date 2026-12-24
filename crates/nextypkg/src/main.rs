@@ -1,59 +1,134 @@
-use std::{env, fs, path::Path, process::{Command, ExitCode}};
+use std::{
+    env, fs,
+    path::{Component, Path, PathBuf},
+    process::{Command, ExitCode},
+};
 
 fn usage() {
-    eprintln!("nextypkg <apk|dnf|pacman> <package> [--root DIR]");
-    eprintln!("Each backend targets a separate root; run as root. A config snapshot is taken before mutation.");
+    eprintln!("nextypkg <apk|dnf|pacman> <package> [--root ABSOLUTE_DIR]");
+    eprintln!("Each backend writes only to its own install root. A config and layer snapshot is required before mutation.");
 }
+
+fn valid_package_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 200 &&
+        name.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._+:-".contains(&b))
+}
+
+fn safe_root(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("Layer root must be an absolute path without '..'".into());
+    }
+    fs::create_dir_all(path).map_err(|e| format!("cannot create layer root: {e}"))?;
+    let canonical = fs::canonicalize(path).map_err(|e| format!("cannot resolve layer root: {e}"))?;
+    let protected = ["/", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/var"];
+    if protected.iter().any(|p| canonical == Path::new(p)) {
+        return Err(format!("refusing to use protected system directory {}", canonical.display()));
+    }
+    if canonical.starts_with("/usr") || canonical.starts_with("/etc") || canonical.starts_with("/boot") {
+        return Err(format!("refusing system path {}", canonical.display()));
+    }
+    Ok(canonical)
+}
+
+fn snapshot(source: &Path, destination: &Path) -> Result<(), String> {
+    let status = Command::new("nexty-snapshot").arg(source).arg(destination).status()
+        .map_err(|e| format!("cannot execute nexty-snapshot: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("snapshot of {} failed: {status}", source.display())) }
+}
+
+fn install(backend: &str, package: &str, root: &Path) -> Result<(), String> {
+    let mut command = match backend {
+        "apk" => {
+            let mut c = Command::new("apk");
+            c.args(["--root"]).arg(root)
+                .args(["--keys-dir", "/etc/apk/keys", "--repositories-file", "/etc/apk/repositories", "add", package]);
+            c
+        }
+        "dnf" => {
+            let mut c = Command::new("dnf");
+            c.arg("--installroot").arg(root)
+                .args(["--setopt=install_weak_deps=False", "install", "-y", package]);
+            c
+        }
+        "pacman" => {
+            let db = root.join("var/lib/pacman");
+            let cache = root.join("var/cache/pacman/pkg");
+            fs::create_dir_all(&db).map_err(|e| format!("cannot create pacman DB: {e}"))?;
+            fs::create_dir_all(&cache).map_err(|e| format!("cannot create pacman cache: {e}"))?;
+            let mut c = Command::new("pacman");
+            c.arg("--root").arg(root)
+                .arg("--dbpath").arg(db)
+                .arg("--cachedir").arg(cache)
+                .args(["--config", "/etc/pacman.conf", "--sync", "--needed", "--noconfirm", package]);
+            c
+        }
+        _ => return Err(format!("unsupported backend: {backend}")),
+    };
+    let status = command.status().map_err(|e| format!("cannot start {backend}: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("{backend} exited with {status}")) }
+}
+
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     let backend = match args.next() { Some(v) => v, None => { usage(); return ExitCode::from(2); } };
-    let package = match args.next() { Some(v) if !v.starts_with('-') => v, _ => { usage(); return ExitCode::from(2); } };
-    let rest: Vec<String> = args.collect();
-    let mut root = format!("/var/lib/nextyos/layers/{backend}");
-    let mut i = 0;
-    while i < rest.len() {
-        if rest[i] == "--root" && i + 1 < rest.len() { root = rest[i+1].clone(); i += 2; }
-        else { eprintln!("Unknown argument: {}", rest[i]); return ExitCode::from(2); }
-    }
-    if !matches!(backend.as_str(), "apk" | "dnf" | "pacman") { usage(); return ExitCode::from(2); }
-    let root_path = Path::new(&root);
-    if !root_path.is_absolute() || root_path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-        eprintln!("Layer root must be an absolute path without parent traversal.");
+    let package = match args.next() { Some(v) => v, None => { usage(); return ExitCode::from(2); } };
+    if !matches!(backend.as_str(), "apk" | "dnf" | "pacman") || !valid_package_name(&package) {
+        eprintln!("Invalid backend or package identifier.");
+        usage();
         return ExitCode::from(2);
     }
-    if unsafe { libc_geteuid() } != 0 { eprintln!("nextypkg must run as root"); return ExitCode::from(1); }
-
-    if let Err(error) = fs::create_dir_all(&root) { eprintln!("Cannot create layer root {root}: {error}"); return ExitCode::from(1); }
-    for (source, destination) in [
-        ("/etc/nextyos", "/var/lib/nextyos/snapshots/config"),
-        (root.as_str(), "/var/lib/nextyos/snapshots/package-layers"),
-    ] {
-        if !Path::new(source).is_dir() { continue; }
-        let snapshot = Command::new("nexty-snapshot").arg(source).arg(destination).status();
-        match snapshot {
-            Ok(s) if s.success() => {},
-            Ok(s) => { eprintln!("Snapshot failed: {s}"); return ExitCode::from(1); },
-            Err(e) => { eprintln!("Cannot run nexty-snapshot: {e}"); return ExitCode::from(1); }
+    let mut root = PathBuf::from(format!("/var/lib/nextyos/layers/{backend}"));
+    let rest: Vec<String> = args.collect();
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == "--root" && i + 1 < rest.len() {
+            root = PathBuf::from(&rest[i + 1]);
+            i += 2;
+        } else {
+            eprintln!("Unknown or incomplete argument: {}", rest[i]);
+            return ExitCode::from(2);
         }
     }
-
-    let (program, mut command) = match backend.as_str() {
-        "apk" => { let mut c = Command::new("apk"); c.args(["--root", &root, "add", &package]); ("apk", c) },
-        "dnf" => { let mut c = Command::new("dnf"); c.args(["--installroot", &root, "--releasever", "stable", "install", "-y", &package]); ("dnf", c) },
-        "pacman" => { let mut c = Command::new("pacman"); c.args(["--root", &root, "--sync", "--needed", "--noconfirm", &package]); ("pacman", c) },
-        _ => unreachable!(),
+    #[cfg(unix)]
+    {
+        unsafe extern "C" { fn geteuid() -> u32; }
+        if unsafe { geteuid() } != 0 {
+            eprintln!("nextypkg must run as root");
+            return ExitCode::from(1);
+        }
+    }
+    let root = match safe_root(&root) {
+        Ok(path) => path,
+        Err(error) => { eprintln!("{error}"); return ExitCode::from(1); }
     };
-    println!("Installing {package} into isolated {backend} root {root}");
-    match command.status() {
-        Ok(s) if s.success() => ExitCode::SUCCESS,
-        Ok(s) => { eprintln!("{program} failed: {s}; configuration snapshot retained."); ExitCode::from(1) },
-        Err(e) => { eprintln!("Cannot execute {program}: {e}"); ExitCode::from(1) }
+    let config = Path::new("/etc/nextyos");
+    if config.is_dir() {
+        if let Err(error) = snapshot(config, Path::new("/var/lib/nextyos/snapshots/config")) {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+    }
+    let layer_snapshots = PathBuf::from("/var/lib/nextyos/snapshots/layers").join(&backend);
+    if root.is_dir() {
+        if let Err(error) = snapshot(&root, &layer_snapshots) {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+    }
+    println!("Installing {package} into {backend} layer {}", root.display());
+    match install(&backend, &package, &root) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => { eprintln!("{error}; snapshots were retained."); ExitCode::from(1) }
     }
 }
 
-#[cfg(unix)]
-unsafe fn libc_geteuid() -> u32 {
-    unsafe extern "C" { fn geteuid() -> u32; }
-    // SAFETY: geteuid has no preconditions and returns the effective uid.
-    unsafe { geteuid() }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_option_injection_and_shell_metacharacters() {
+        assert!(!valid_package_name("--root=/"));
+        assert!(!valid_package_name("pkg;rm"));
+        assert!(valid_package_name("libfoo-2.1"));
+    }
 }
