@@ -1,0 +1,4 @@
+language = "Русский"
+boot_ready = "Система готова."
+module_failed = "Не удалось загрузить {module}. Пропустить загрузку? [Y/N]"
+npu_unavailable = "Устройство NPU недоступно."

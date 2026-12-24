@@ -1,0 +1,4 @@
+language = "Deutsch"
+boot_ready = "Das System ist bereit."
+module_failed = "{module} konnte nicht geladen werden. Laden überspringen? [Y/N]"
+npu_unavailable = "NPU-Gerät ist nicht verfügbar."
