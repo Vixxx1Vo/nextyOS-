@@ -19,3 +19,22 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build C hardware probe
         run: make -C c
+
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install kernel and image build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin xorriso
+      - name: Build nextyOS ISO
+        run: make iso BUSYBOX_BIN="$(command -v busybox)" JOBS=2
+      - name: Upload ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextyOS-x86_64-iso
+          path: build/nextyOS-*-x86_64.iso
+          if-no-files-found: error
+          retention-days: 7
