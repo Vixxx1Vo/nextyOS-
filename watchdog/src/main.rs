@@ -6,7 +6,6 @@ use std::{
     path::Path,
     process::Command,
     collections::BTreeMap,
-    path::PathBuf,
     thread,
     time::{Duration, SystemTime},
 };
@@ -73,10 +72,12 @@ fn mark_success(grubenv: &str) -> io::Result<()> {
     }
     updated.resize(BLOCK_SIZE, b'#');
 
-    let temporary = PathBuf::from(format!("{grubenv}.nexty-tmp"));
-    fs::write(&temporary, &updated)?;
-    fs::File::open(&temporary)?.sync_all()?;
-    fs::rename(&temporary, path)?;
+    // FAT/VFAT rename-over-existing is not reliable for this fixed GRUB block:
+    // it can leave the old grubenv in place and create a second long-name entry.
+    // Update the existing 1024-byte block in place and flush it before reporting success.
+    let mut file = OpenOptions::new().write(true).open(path)?;
+    file.write_all(&updated)?;
+    file.sync_all()?;
     println!("Boot success recorded in writable ESP grubenv (boot_pending=0).");
     Ok(())
 }
