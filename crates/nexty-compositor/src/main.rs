@@ -279,7 +279,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     event_loop.handle().insert_source(
         input_backend,
         |_event: smithay::backend::input::InputEvent<LibinputInputBackend>, _, state: &mut Runtime| {
-        let _ = event;
             state.dirty = true;
         },
     )?;
