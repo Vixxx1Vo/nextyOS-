@@ -15,6 +15,7 @@ FIRMWARE_DIR ?= /lib/firmware
 FIRMWARE_FILES ?=
 MODULES_ROOT := $(BUILD)/modules-root
 OVMF_CODE ?= /usr/share/OVMF/OVMF_CODE.fd
+QEMU_CPU ?= Skylake-Client
 CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 
@@ -157,7 +158,7 @@ $(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cf
 test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
 	@rm -f $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log
-	@set +e; timeout 40 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@set +e; timeout 40 qemu-system-x86_64 -cpu $(QEMU_CPU) -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: kot smoke test" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
 	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: nextyfetch smoke test" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
 	@grep -Fq "[TEST] nextybeep: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: nextybeep smoke test" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
@@ -173,7 +174,7 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@mcopy -o -i $(BUILD)/rescue-esp.fat $(BUILD)/rescue-grubenv ::/EFI/BOOT/grubenv
 	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-rescue-test.img
 	@dd if=$(BUILD)/rescue-esp.fat of=$(BUILD)/nextyOS-rescue-test.img bs=1M seek=1 conv=notrunc status=none
-	@set +e; timeout 25 qemu-system-x86_64 -machine pc,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-rescue-test.img -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@set +e; timeout 25 qemu-system-x86_64 -cpu $(QEMU_CPU) -machine pc,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-rescue-test.img -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-rescue.log || { echo "QEMU rescue assertion failed: writable ESP marker" >&2; tail -n 80 $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log >&2; exit 1; }
 	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log || { echo "QEMU rescue assertion failed: rescue kernel marker" >&2; tail -n 80 $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log >&2; exit 1; }
 
@@ -186,7 +187,7 @@ test-watchdog-qemu: $(DISK_IMAGE)
 	@mcopy -o -i $(BUILD)/watchdog-esp.fat $(BUILD)/watchdog-grub.cfg ::/EFI/BOOT/grub.cfg
 	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-watchdog-test.img
 	@dd if=$(BUILD)/watchdog-esp.fat of=$(BUILD)/nextyOS-watchdog-test.img bs=1M seek=1 conv=notrunc status=none
-	@set +e; timeout 75 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-watchdog-test.img -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@set +e; timeout 75 qemu-system-x86_64 -cpu $(QEMU_CPU) -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-watchdog-test.img -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -q "PID 1 heartbeat intentionally frozen" $(BUILD)/qemu-watchdog.log
 	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-watchdog.log
 	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-watchdog.log
@@ -201,7 +202,7 @@ test-lowmem-qemu: $(DISK_IMAGE)
 	@mcopy -o -i $(BUILD)/lowmem-esp.fat $(BUILD)/lowmem-grub.cfg ::/EFI/BOOT/grub.cfg
 	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-lowmem-linux.img
 	@dd if=$(BUILD)/lowmem-esp.fat of=$(BUILD)/nextyOS-lowmem-linux.img bs=1M seek=1 conv=notrunc status=none
-	@set +e; NEXTYOS_STRICT_SMOKE=1 timeout 60 qemu-system-x86_64 -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-linux.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@set +e; NEXTYOS_STRICT_SMOKE=1 timeout 60 qemu-system-x86_64 -cpu $(QEMU_CPU) -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-linux.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -Fq "[LOWMEM] Linux terminal userspace PASS" $(BUILD)/qemu-lowmem-linux.log
 	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-lowmem-linux.log
 	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-lowmem-linux.log
@@ -214,7 +215,7 @@ test-lowmem-qemu: $(DISK_IMAGE)
 	@mcopy -o -i $(BUILD)/lowmem-rescue-esp.fat $(BUILD)/lowmem-rescue-grubenv ::/EFI/BOOT/grubenv
 	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-lowmem-rescue.img
 	@dd if=$(BUILD)/lowmem-rescue-esp.fat of=$(BUILD)/nextyOS-lowmem-rescue.img bs=1M seek=1 conv=notrunc status=none
-	@set +e; timeout 25 qemu-system-x86_64 -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-rescue.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@set +e; timeout 25 qemu-system-x86_64 -cpu $(QEMU_CPU) -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-rescue.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-lowmem-rescue.log
 	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-lowmem-rescue.log
 	@! grep -Eiq 'Out of memory|oom-kill|Killed process' $(BUILD)/qemu-lowmem-rescue.log
