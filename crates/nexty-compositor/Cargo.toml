@@ -1,0 +1,21 @@
+[package]
+name = "nexty-compositor"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Native Smithay-based Wayland compositor foundation for nextyOS"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+nexty-i18n = { path = "../nexty-i18n" }
+smithay = { version = "=0.7.0", default-features = false, features = [
+    "backend_drm",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+    "wayland_frontend",
+    "renderer_pixman",
+] }

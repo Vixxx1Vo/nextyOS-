@@ -13,7 +13,7 @@ members = [
   "rescue-kernel",
   "watchdog",
 ]
-exclude = ["crates/nexty-watchdog"]
+exclude = ["crates/nexty-watchdog", "crates/nexty-compositor"]
 
 [workspace.package]
 version = "0.1.0"
