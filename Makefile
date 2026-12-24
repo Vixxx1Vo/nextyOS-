@@ -13,10 +13,11 @@ ifeq ($(RUST_TARGET),x86_64-unknown-linux-musl)
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER ?= musl-gcc
 endif
 BUSYBOX_BIN ?= /usr/bin/busybox
+FIRMWARE_DIR ?= /lib/firmware
 CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 
-.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso test-qemu clean distclean
+.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install rescue iso test-qemu clean distclean
 help:
 	@printf '%s\n' 'check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso clean distclean'
 check-host:
@@ -43,7 +44,7 @@ c-tools:
 rootfs: userspace c-tools
 	@test -x $(BUSYBOX_BIN) || { echo "Static BusyBox required; set BUSYBOX_BIN=/path/to/static/busybox" >&2; exit 1; }
 	@if ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable"; then :; else echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; fi
-	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp
+	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
 	@install -m 0755 $(CARGO_OUT)/nexty-init $(BUILD)/rootfs/sbin/init

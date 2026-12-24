@@ -39,6 +39,7 @@ make help
 make kernel-fetch
 make kernel-config
 make kernel-build
+make modules-install FIRMWARE_DIR=/lib/firmware
 cargo build --workspace --release
 ```
 
