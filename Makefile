@@ -9,6 +9,9 @@ BUILD := build
 KERNEL_SRC := $(SOURCES)/linux-$(KERNEL_VERSION)
 RUST_TARGET ?= x86_64-unknown-linux-musl
 CARGO_OUT := target/$(RUST_TARGET)/release
+ifeq ($(RUST_TARGET),x86_64-unknown-linux-musl)
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER ?= musl-gcc
+endif
 BUSYBOX_BIN ?= /usr/bin/busybox
 CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
