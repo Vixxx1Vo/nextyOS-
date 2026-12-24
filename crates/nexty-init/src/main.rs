@@ -7,26 +7,26 @@ fn ask_skip(name: &str) -> bool {
     io::stdin().read_line(&mut answer).is_ok() && answer.trim().eq_ignore_ascii_case("y")
 }
 
-fn boot_step(name: &str, program: &str, args: &[&str]) {
+fn boot_step(name: &str, args: &[&str]) {
     println!("[BOOT] Starting {name} ...");
-    match Command::new(program).args(args).status() {
+    match Command::new("/bin/mount").args(args).status() {
         Ok(status) if status.success() => println!("[BOOT] {name}: OK"),
         Ok(status) => {
             eprintln!("[ERROR] {name} exited with {status}");
-            if !ask_skip(name) { eprintln!("[BOOT] Continuing in degraded mode."); }
+            let _ = ask_skip(name);
         }
         Err(error) => {
             eprintln!("[ERROR] Failed to start {name}: {error}");
-            if !ask_skip(name) { eprintln!("[BOOT] Continuing in degraded mode."); }
+            let _ = ask_skip(name);
         }
     }
 }
 
 fn main() {
     println!("[BOOT] nextyOS init starting (PID 1)");
-    boot_step("proc filesystem", "mount", &["-t", "proc", "proc", "/proc"]);
-    boot_step("sysfs filesystem", "mount", &["-t", "sysfs", "sysfs", "/sys"]);
-    boot_step("devtmpfs filesystem", "mount", &["-t", "devtmpfs", "devtmpfs", "/dev"]);
+    boot_step("proc filesystem", &["-t", "proc", "proc", "/proc"]);
+    boot_step("sysfs filesystem", &["-t", "sysfs", "sysfs", "/sys"]);
+    boot_step("devtmpfs filesystem", &["-t", "devtmpfs", "devtmpfs", "/dev"]);
     print!("\x1b[2J\x1b[H");
     println!("nextyOS userspace is starting.");
     loop {
