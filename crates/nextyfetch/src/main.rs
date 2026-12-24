@@ -1,9 +1,12 @@
 use std::{fs, path::Path};
 
-const CAT: &str = r#"
- /\_/\\
-( o.o )
- > ^ <
+const FALLBACK_CAT: &str = r#"
+       /\_/\\
+  ____/ o o \\____
+ /     .-^-\.      \\
+|      (  O  )       |
+|       '---'        |
+ \\_________________/
 "#;
 
 fn read(path: &str) -> String {
@@ -19,14 +22,14 @@ fn main() {
     let kernel = read("/proc/sys/kernel/osrelease");
     let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let total = mem.lines().find(|l| l.starts_with("MemTotal:")).unwrap_or("MemTotal: unknown");
-    let accel = Path::new("/dev/accel").read_dir().map(|d| d.count().to_string()).unwrap_or_else(|_| "0".into());
-    println!("\x1b[1;36m{CAT}\x1b[0m");
+    let accel = Path::new("/dev/accel").read_dir().map(|d| d.flatten().count().to_string()).unwrap_or_else(|_| "0".into());
+    let cat = fs::read_to_string("/etc/nextyos/cat.art").unwrap_or_else(|_| FALLBACK_CAT.to_owned());
+    print!("\x1b[1;36m{cat}\x1b[0m");
     println!("  {pretty}");
     println!("  Kernel: {kernel}");
     println!("  Memory: {total}");
     println!("  NPU devices: {accel}");
-    println!("  Display policy: event-driven (compositor integration pending)");
+    println!("  Display policy: {}", read("/etc/nextyos/display-policy"));
     println!("  Language: {}", catalog.language());
-    if let Some(message) = catalog.get("boot_ready") { println!("  {message}"); }
     println!("  Architecture: {}", std::env::consts::ARCH);
 }
