@@ -43,10 +43,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin grub-common mtools xorriso qemu-system-x86 ovmf linux-firmware
+      - name: Locate OVMF firmware
+        run: |
+          set -eu
+          firmware="$(find /usr/share -type f \\( -iname 'OVMF_CODE.fd' -o -iname 'OVMF_CODE_4M.fd' -o -iname 'OVMF.fd' \\) -print -quit)"
+          test -n "$firmware" || { echo "OVMF firmware package installed but no firmware image found" >&2; find /usr/share -iname '*ovmf*' -print >&2; exit 1; }
+          echo "OVMF_CODE=$firmware" >> "$GITHUB_ENV"
+          echo "Using OVMF: $firmware"
       - name: Build ISO and rescue kernel
         run: make iso BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware JOBS=2
       - name: Boot Linux ISO and Rescue ISO under QEMU UEFI
-        run: make test-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE=/usr/share/OVMF/OVMF_CODE.fd JOBS=2
+        run: make test-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE="$OVMF_CODE" JOBS=2
       - name: Upload ISO and boot logs
         uses: actions/upload-artifact@v4
         with:
