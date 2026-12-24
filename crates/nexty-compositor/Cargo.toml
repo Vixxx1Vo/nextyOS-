@@ -22,5 +22,6 @@ smithay = { version = "=0.7.0", default-features = false, features = [
     "renderer_multi",
     "use_system_lib",
     "renderer_pixman",
+    "desktop",
 ] }
 smithay-drm-extras = { version = "=0.1.0", default-features = false }
