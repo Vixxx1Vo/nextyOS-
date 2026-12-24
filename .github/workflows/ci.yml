@@ -73,6 +73,7 @@ jobs:
       - name: Verify Linux and Rescue Kernel at 32 MiB RAM
         run: make test-lowmem-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE="$OVMF_CODE" JOBS=2
       - name: Upload ISO and boot logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nextyOS-x86_64-iso-and-logs

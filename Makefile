@@ -158,15 +158,15 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
 	@rm -f $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log
 	@set +e; timeout 40 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
-	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-linux.log
-	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-linux.log
-	@grep -Fq "[TEST] nextybeep: PASS" $(BUILD)/qemu-linux.log
-	@grep -q "Boot log cleanup: PASS" $(BUILD)/qemu-linux.log
-	@grep -q "Boot success recorded in writable ESP grubenv (boot_pending=0)" $(BUILD)/qemu-linux.log
+	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: kot smoke test" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: nextyfetch smoke test" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grep -Fq "[TEST] nextybeep: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: nextybeep smoke test" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grep -q "Boot log cleanup: PASS" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: boot log cleanup" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grep -q "Boot success recorded in writable ESP grubenv (boot_pending=0)" $(BUILD)/qemu-linux.log || { echo "QEMU assertion failed: writable ESP boot-success marker" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/postboot-esp.fat bs=1M skip=1 count=255 status=none
 	@mcopy -i $(BUILD)/postboot-esp.fat ::/EFI/BOOT/grubenv $(BUILD)/postboot-grubenv
-	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$$'
-	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$$'
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$' || { echo "QEMU assertion failed: boot_pending=0 in ESP grubenv" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$' || { echo "QEMU assertion failed: boot_success=1 in ESP grubenv" >&2; tail -n 80 $(BUILD)/qemu-linux.log >&2; exit 1; }
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/rescue-esp.fat bs=1M skip=1 count=255 status=none
 	@grub-editenv $(BUILD)/rescue-grubenv create
 	@grub-editenv $(BUILD)/rescue-grubenv set boot_pending=1
@@ -174,8 +174,8 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-rescue-test.img
 	@dd if=$(BUILD)/rescue-esp.fat of=$(BUILD)/nextyOS-rescue-test.img bs=1M seek=1 conv=notrunc status=none
 	@set +e; timeout 25 qemu-system-x86_64 -machine pc,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-rescue-test.img -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
-	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-rescue.log
-	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log
+	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-rescue.log || { echo "QEMU rescue assertion failed: writable ESP marker" >&2; tail -n 80 $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log >&2; exit 1; }
+	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log || { echo "QEMU rescue assertion failed: rescue kernel marker" >&2; tail -n 80 $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log >&2; exit 1; }
 
 test-watchdog-qemu: $(DISK_IMAGE)
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
