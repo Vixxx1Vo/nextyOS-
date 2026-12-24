@@ -445,8 +445,8 @@ impl XdgShellHandler for Runtime {
 
     fn reposition_request(
         &mut self,
-        _surface: PopupSurface,
-        _positioner: PositionerState,
+        surface: PopupSurface,
+        positioner: PositionerState,
         token: u32,
     ) {
         surface.with_pending_state(|state| {
