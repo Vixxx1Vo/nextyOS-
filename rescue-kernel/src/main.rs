@@ -114,7 +114,7 @@ pd3_table: .skip 4096
 .balign 4
 boot_magic: .skip 4
 boot_info: .skip 4
-"#
+"#, options(att_syntax)
 );
 
 #[derive(Clone, Copy)]
