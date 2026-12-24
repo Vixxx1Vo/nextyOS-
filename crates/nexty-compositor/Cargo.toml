@@ -17,6 +17,8 @@ smithay = { version = "=0.7.0", default-features = false, features = [
     "backend_udev",
     "backend_session_libseat",
     "wayland_frontend",
+    "backend_egl",
+    "renderer_gl",
     "renderer_pixman",
 ] }
 smithay-drm-extras = "=0.1.0"
