@@ -132,16 +132,33 @@ $(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cf
 	@dd if=$(ESP_IMAGE) of=$@ bs=1M seek=1 conv=notrunc status=none
 	@echo "Writable GPT/ESP disk image created: $@"
 
-test-qemu:
-	@test -s "$(ISO_IMAGE)" || { echo "ISO missing; run make iso first: $(ISO_IMAGE)" >&2; exit 1; }
-	@command -v qemu-system-x86_64 >/dev/null || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
+test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
-	@set +e; timeout 45 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(ISO_IMAGE) -device usb-ehci,id=ehci -device usb-kbd -device i6300esb -display none -monitor none -serial file:$(BUILD)/qemu-linux.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-linux.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "System is ready." $(BUILD)/qemu-linux.log
-	@rm -rf $(BUILD)/iso-rescue-root
-	@cp -a $(BUILD)/iso-root $(BUILD)/iso-rescue-root
-	@grub-editenv $(BUILD)/iso-rescue-root/boot/grub/grubenv set boot_pending=1
-	@grub-mkrescue -o $(BUILD)/nextyOS-rescue-test.iso $(BUILD)/iso-rescue-root
-	@set +e; timeout 20 qemu-system-x86_64 -machine q35,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-rescue-test.iso -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-rescue.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log
+	@rm -f $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log
+	@set +e; timeout 40 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@grep -q "\\[TEST\\] kot: PASS" $(BUILD)/qemu-linux.log
+	@grep -q "\\[TEST\\] nextyfetch: PASS" $(BUILD)/qemu-linux.log
+	@grep -q "\\[TEST\\] nextybeep: PASS" $(BUILD)/qemu-linux.log
+	@grep -q "Boot log cleanup: PASS" $(BUILD)/qemu-linux.log
+	@dd if=$(DISK_IMAGE) of=$(BUILD)/rescue-esp.fat bs=1M skip=1 count=255 status=none
+	@grub-editenv $(BUILD)/rescue-grubenv create
+	@grub-editenv $(BUILD)/rescue-grubenv set boot_pending=1
+	@mcopy -o -i $(BUILD)/rescue-esp.fat $(BUILD)/rescue-grubenv ::/EFI/BOOT/grubenv
+	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-rescue-test.img
+	@dd if=$(BUILD)/rescue-esp.fat of=$(BUILD)/nextyOS-rescue-test.img bs=1M seek=1 conv=notrunc status=none
+	@set +e; timeout 25 qemu-system-x86_64 -machine pc,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-rescue-test.img -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-rescue.log
+	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log
+
+test-watchdog-qemu: $(DISK_IMAGE)
+	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
+	@rm -f $(BUILD)/qemu-watchdog.log
+	@set +e; timeout 75 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log -append "nextyos.test_watchdog=1"; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@grep -q "PID 1 heartbeat intentionally frozen" $(BUILD)/qemu-watchdog.log
+	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-watchdog.log
+	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-watchdog.log
+	@grep -q "PID 1 heartbeat expired" $(BUILD)/qemu-watchdog.log
+
 clean:
 	@rm -rf $(BUILD) target c/nexty-hwprobe
 
