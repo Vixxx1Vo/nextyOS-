@@ -85,7 +85,7 @@ fn npu() -> ExitCode {
     }
 }
 
-fn main() {
+fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("language") if args.len() == 2 => set_language(&args[1]),
@@ -93,5 +93,5 @@ fn main() {
         Some("npu") if args.len() == 1 => npu(),
         _ => { usage(None); ExitCode::from(2) }
     };
-    std::process::exit(code.code().unwrap_or(1) as i32);
+    code
 }
