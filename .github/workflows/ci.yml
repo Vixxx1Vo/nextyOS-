@@ -4,15 +4,14 @@ on:
     branches: [main]
   pull_request:
 
-concurrency:
-  group: nextyos-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
   userspace:
+    concurrency:
+      group: nextyos-${{ github.ref }}-userspace
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +32,9 @@ jobs:
         run: sh -n scripts/verify-hardware.sh
 
   native-compositor:
+    concurrency:
+      group: nextyos-${{ github.ref }}-native-compositor
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +49,9 @@ jobs:
           cargo test --manifest-path crates/nexty-compositor/Cargo.toml
 
   build-iso:
+    concurrency:
+      group: nextyos-${{ github.ref }}-build-iso
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
