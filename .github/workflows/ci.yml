@@ -42,7 +42,7 @@ jobs:
       - name: Install kernel and image build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin grub-common xorriso qemu-system-x86 ovmf linux-firmware
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin grub-common mtools xorriso qemu-system-x86 ovmf linux-firmware
       - name: Build ISO and rescue kernel
         run: make iso BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware JOBS=2
       - name: Boot Linux ISO and Rescue ISO under QEMU UEFI
