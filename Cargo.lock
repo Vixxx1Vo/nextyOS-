@@ -23,5 +23,9 @@ name = "nexty-snapshot"
 version = "0.1.0"
 
 [[package]]
+name = "nexty-snapshot"
+version = "0.1.0"
+
+[[package]]
 name = "nextyfetch"
 version = "0.1.0"
