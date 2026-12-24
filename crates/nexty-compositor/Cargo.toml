@@ -19,3 +19,4 @@ smithay = { version = "=0.7.0", default-features = false, features = [
     "wayland_frontend",
     "renderer_pixman",
 ] }
+smithay-drm-extras = "=0.1.0"
