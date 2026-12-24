@@ -111,7 +111,7 @@ test-qemu:
 	@test -s "$(ISO_IMAGE)" || { echo "ISO missing; run make iso first: $(ISO_IMAGE)" >&2; exit 1; }
 	@command -v qemu-system-x86_64 >/dev/null || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
-	@set +e; timeout 45 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(ISO_IMAGE) -device usb-ehci,id=ehci -device usb-kbd -device isa-pcspk -device i6300esb -display none -monitor none -serial file:$(BUILD)/qemu-linux.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-linux.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "System is ready." $(BUILD)/qemu-linux.log
+	@set +e; timeout 45 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(ISO_IMAGE) -device usb-ehci,id=ehci -device usb-kbd -device i6300esb -display none -monitor none -serial file:$(BUILD)/qemu-linux.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-linux.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "System is ready." $(BUILD)/qemu-linux.log
 	@rm -rf $(BUILD)/iso-rescue-root
 	@cp -a $(BUILD)/iso-root $(BUILD)/iso-rescue-root
 	@grub-editenv $(BUILD)/iso-rescue-root/boot/grub/grubenv set boot_pending=1
