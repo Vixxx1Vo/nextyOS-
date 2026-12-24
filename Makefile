@@ -140,6 +140,11 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-linux.log
 	@grep -Fq "[TEST] nextybeep: PASS" $(BUILD)/qemu-linux.log
 	@grep -q "Boot log cleanup: PASS" $(BUILD)/qemu-linux.log
+	@grep -q "Boot success recorded in writable ESP grubenv (boot_pending=0)" $(BUILD)/qemu-linux.log
+	@dd if=$(DISK_IMAGE) of=$(BUILD)/postboot-esp.fat bs=1M skip=1 count=255 status=none
+	@mcopy -i $(BUILD)/postboot-esp.fat ::/EFI/BOOT/grubenv $(BUILD)/postboot-grubenv
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$'
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$'
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/rescue-esp.fat bs=1M skip=1 count=255 status=none
 	@grub-editenv $(BUILD)/rescue-grubenv create
 	@grub-editenv $(BUILD)/rescue-grubenv set boot_pending=1
