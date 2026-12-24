@@ -115,8 +115,8 @@ disk-image: $(DISK_IMAGE)
 
 $(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
 	@mkdir -p $(BUILD)/esp-tree/EFI/BOOT $(BUILD)/esp-tree/boot
-	@printf '%s\\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($root)/EFI/BOOT' 'configfile $prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
-	@grub-mkstandalone --directory=/usr/lib/grub/x86_64-efi --format=x86_64-efi --output=$(GRUB_EFI) --modules="part_gpt fat normal search configfile linux multiboot2 serial" "boot/grub/grub.cfg=$(BUILD)/grub-embed.cfg"
+	@printf '%s\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($$root)/EFI/BOOT' 'configfile $$prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
+	@printf '%s\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($$root)/EFI/BOOT' 'configfile $$prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
 	@cp boot/grub.cfg $(BUILD)/esp-tree/EFI/BOOT/grub.cfg
 	@grub-editenv $(BUILD)/esp-tree/EFI/BOOT/grubenv create
 	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/esp-tree/boot/vmlinuz-nextyos
@@ -136,9 +136,9 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
 	@rm -f $(BUILD)/qemu-linux.log $(BUILD)/qemu-rescue.log
 	@set +e; timeout 40 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(DISK_IMAGE) -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
-	@grep -q "\\[TEST\\] kot: PASS" $(BUILD)/qemu-linux.log
-	@grep -q "\\[TEST\\] nextyfetch: PASS" $(BUILD)/qemu-linux.log
-	@grep -q "\\[TEST\\] nextybeep: PASS" $(BUILD)/qemu-linux.log
+	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-linux.log
+	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-linux.log
+	@grep -Fq "[TEST] nextybeep: PASS" $(BUILD)/qemu-linux.log
 	@grep -q "Boot log cleanup: PASS" $(BUILD)/qemu-linux.log
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/rescue-esp.fat bs=1M skip=1 count=255 status=none
 	@grub-editenv $(BUILD)/rescue-grubenv create

@@ -46,7 +46,7 @@ jobs:
       - name: Locate OVMF firmware
         run: |
           set -eu
-          firmware="$(find /usr/share -type f -iname '*ovmf*code*.fd' -print -quit)"
+          firmware="$(find /usr/share -type f -iname '*ovmf*code*.fd' ! -iname '*secboot*' -print -quit)"
           test -n "$firmware" || { echo "OVMF firmware package installed but no firmware image found" >&2; find /usr/share -iname '*ovmf*' -print >&2; exit 1; }
           echo "OVMF_CODE=$firmware" >> "$GITHUB_ENV"
           echo "Using OVMF: $firmware"

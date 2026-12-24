@@ -5,6 +5,8 @@ use std::{
     os::fd::AsRawFd,
     path::Path,
     process::Command,
+    collections::BTreeMap,
+    path::PathBuf,
     thread,
     time::{Duration, SystemTime},
 };
@@ -35,9 +37,47 @@ fn keepalive(fd: i32) -> io::Result<()> {
 }
 
 fn mark_success(grubenv: &str) -> io::Result<()> {
-    let status = Command::new("grub-editenv").arg(grubenv).args(["set", "boot_pending=0", "boot_success=1"]).status()?;
-    if !status.success() { return Err(io::Error::other(format!("grub-editenv exited with {status}"))); }
-    println!("Boot success recorded; next GRUB boot uses the normal entry.");
+    const HEADER: &[u8] = b"# GRUB Environment Block\\n";
+    const BLOCK_SIZE: usize = 1024;
+    let path = Path::new(grubenv);
+    let current = fs::read(path)?;
+    if current.len() != BLOCK_SIZE || !current.starts_with(HEADER) {
+        return Err(io::Error::other("invalid GRUB environment block (expected 1024-byte grubenv)"));
+    }
+
+    let mut variables = BTreeMap::<String, String>::new();
+    for raw in current.split(|byte| *byte == b'\\n').skip(1) {
+        if raw.is_empty() || raw.first() == Some(&b'#') { continue; }
+        let line = std::str::from_utf8(raw)
+            .map_err(|_| io::Error::other("GRUB environment contains non-UTF-8 data"))?;
+        if let Some((key, value)) = line.split_once('=') {
+            if !key.is_empty() { variables.insert(key.to_owned(), value.to_owned()); }
+        }
+    }
+    variables.insert("boot_pending".into(), "0".into());
+    variables.insert("boot_success".into(), "1".into());
+
+    let mut updated = Vec::with_capacity(BLOCK_SIZE);
+    updated.extend_from_slice(HEADER);
+    for (key, value) in variables {
+        if key.contains('=') || key.contains('\\n') || value.contains('\\n') {
+            return Err(io::Error::other("invalid key/value in GRUB environment"));
+        }
+        updated.extend_from_slice(key.as_bytes());
+        updated.push(b'=');
+        updated.extend_from_slice(value.as_bytes());
+        updated.push(b'\\n');
+    }
+    if updated.len() > BLOCK_SIZE {
+        return Err(io::Error::other("GRUB environment block is full"));
+    }
+    updated.resize(BLOCK_SIZE, b'#');
+
+    let temporary = PathBuf::from(format!("{grubenv}.nexty-tmp"));
+    fs::write(&temporary, &updated)?;
+    fs::File::open(&temporary)?.sync_all()?;
+    fs::rename(&temporary, path)?;
+    println!("Boot success recorded in writable ESP grubenv (boot_pending=0).");
     Ok(())
 }
 
@@ -114,5 +154,23 @@ mod tests {
         let path = std::env::temp_dir().join("nextyos-heartbeat-that-does-not-exist");
         let _ = fs::remove_file(&path);
         assert!(!heartbeat_is_fresh(&path, Duration::from_secs(10)));
+    }
+}
+
+#[cfg(test)]
+mod grubenv_tests {
+    use super::*;
+    #[test]
+    fn mark_success_updates_grub_environment_block() {
+        let path = std::env::temp_dir().join(format!("nextyos-grubenv-{}", std::process::id()));
+        let mut data = b"# GRUB Environment Block\\nboot_pending=1\\ncustom=value\\n".to_vec();
+        data.resize(1024, b'#');
+        fs::write(&path, data).unwrap();
+        mark_success(path.to_str().unwrap()).unwrap();
+        let result = fs::read_to_string(&path).unwrap();
+        assert!(result.contains("boot_pending=0\\n"));
+        assert!(result.contains("boot_success=1\\n"));
+        assert!(result.contains("custom=value\\n"));
+        fs::remove_file(path).unwrap();
     }
 }
