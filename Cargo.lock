@@ -28,6 +28,9 @@ version = "0.1.0"
 [[package]]
 name = "nexty-init"
 version = "0.1.0"
+dependencies = [
+ "nexty-i18n",
+]
 
 [[package]]
 name = "nexty-snapshot"

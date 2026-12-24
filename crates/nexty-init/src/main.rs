@@ -1,4 +1,5 @@
 use std::{
+    fs,
     io::{self, IsTerminal, Write},
     process::Command,
     thread,
@@ -14,9 +15,7 @@ fn ask_skip(name: &str) -> bool {
         print!("[ERROR] Skip failed step {name}? [Y/N] ");
         let _ = io::stdout().flush();
         let mut answer = String::new();
-        if io::stdin().read_line(&mut answer).is_err() {
-            return true;
-        }
+        if io::stdin().read_line(&mut answer).is_err() { return true; }
         match answer.trim().to_ascii_lowercase().as_str() {
             "y" | "yes" => return true,
             "n" | "no" => return false,
@@ -29,16 +28,11 @@ fn boot_step(name: &str, args: &[&str]) {
     loop {
         println!("[BOOT] Starting {name} ...");
         match Command::new("/bin/mount").args(args).status() {
-            Ok(status) if status.success() => {
-                println!("[BOOT] {name}: OK");
-                return;
-            }
+            Ok(status) if status.success() => { println!("[BOOT] {name}: OK"); return; }
             Ok(status) => eprintln!("[ERROR] {name} exited with {status}"),
             Err(error) => eprintln!("[ERROR] Failed to start {name}: {error}"),
         }
-        if ask_skip(name) {
-            return;
-        }
+        if ask_skip(name) { return; }
     }
 }
 
@@ -47,8 +41,24 @@ fn main() {
     boot_step("proc filesystem", &["-t", "proc", "proc", "/proc"]);
     boot_step("sysfs filesystem", &["-t", "sysfs", "sysfs", "/sys"]);
     boot_step("devtmpfs filesystem", &["-t", "devtmpfs", "devtmpfs", "/dev"]);
+    let _ = fs::create_dir_all("/run");
+
+    if std::path::Path::new("/dev/watchdog").exists() {
+        match Command::new("/bin/nexty-watchdog")
+            .arg("/dev/watchdog").arg("/run/nextyos-init.heartbeat").spawn() {
+            Ok(_) => println!("[BOOT] Hardware watchdog service started."),
+            Err(error) => eprintln!("[ERROR] Watchdog service unavailable: {error}"),
+        }
+    }
+    let heartbeat = "/run/nextyos-init.heartbeat";
+    thread::spawn(move || loop {
+        let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
+        thread::sleep(Duration::from_secs(2));
+    });
+
     print!("\x1b[2J\x1b[H");
-    println!("nextyOS userspace is starting.");
+    let catalog = nexty_i18n::system_catalog();
+    println!("{}", catalog.get("boot_ready").unwrap_or("System is ready."));
     loop {
         match Command::new("/bin/sh").status() {
             Ok(status) => eprintln!("[INIT] Shell exited ({status}); restarting in 1s."),

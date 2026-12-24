@@ -3,3 +3,6 @@ name = "nexty-init"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+nexty-i18n = { path = "../nexty-i18n" }
