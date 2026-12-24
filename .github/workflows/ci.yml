@@ -19,6 +19,8 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build C hardware probe
         run: make -C c
+      - name: Check shell scripts
+        run: sh -n scripts/verify-hardware.sh
 
   build-iso:
     runs-on: ubuntu-latest

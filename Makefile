@@ -16,7 +16,7 @@ BUSYBOX_BIN ?= /usr/bin/busybox
 CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 
-.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso clean distclean
+.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso test-qemu clean distclean
 help:
 	@printf '%s\n' 'check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso clean distclean'
 check-host:
@@ -52,13 +52,22 @@ rootfs: userspace c-tools
 	@install -m 0755 $(CARGO_OUT)/nexty-beep $(BUILD)/rootfs/bin/nexty-beep
 	@install -m 0755 $(CARGO_OUT)/nexty-config $(BUILD)/rootfs/bin/nexty-config
 	@install -m 0755 $(CARGO_OUT)/nexty-snapshot $(BUILD)/rootfs/bin/nexty-snapshot
+	@install -m 0755 $(CARGO_OUT)/nextypkg $(BUILD)/rootfs/bin/nextypkg
+	@install -m 0755 $(CARGO_OUT)/nexty-hwverify $(BUILD)/rootfs/bin/nexty-hwverify
+	@install -m 0755 $(CARGO_OUT)/nexty-watchdog $(BUILD)/rootfs/bin/nexty-watchdog
 	@install -m 0755 c/nexty-hwprobe $(BUILD)/rootfs/bin/nexty-hwprobe
 	@cp -r locales $(BUILD)/rootfs/etc/nextyos/
 	@cp assets/cat.art $(BUILD)/rootfs/etc/nextyos/cat.art
 	@printf '%s\n' 'NAME="nextyOS"' 'PRETTY_NAME="nextyOS development"' > $(BUILD)/rootfs/etc/os-release
 	@cd $(BUILD)/rootfs && find . -print0 | cpio --null -o --format=newc | gzip -9 > ../initramfs.cpio.gz
 rescue:
-	@echo "Rescue microkernel is not implemented; see rescue/README.md."
+	@echo "Independent rescue microkernel remains unimplemented; refusing to create a fake artifact." >&2
+	@exit 2
+
+test-qemu: iso
+	@command -v qemu-system-x86_64 >/dev/null || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
+	@test -n "$(OVMF_CODE)" -a -f "$(OVMF_CODE)" || { echo "Set OVMF_CODE to a readable OVMF_CODE.fd" >&2; exit 1; }
+	@timeout 90 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso -device usb-ehci,id=ehci -device usb-kbd -device isa-pcspk -display none -serial stdio -no-reboot || test $? -eq 124
 iso: kernel-build rootfs
 	@mkdir -p $(BUILD)/iso-root/boot/grub
 	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/iso-root/boot/vmlinuz-nextyos

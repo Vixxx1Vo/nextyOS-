@@ -7,6 +7,10 @@ members = [
   "crates/nexty-config",
   "crates/nexty-init",
   "crates/nexty-snapshot",
+  "crates/nexty-i18n",
+  "crates/nextypkg",
+  "crates/nexty-hwverify",
+  "crates/nexty-watchdog",
 ]
 [workspace.package]
 version = "0.1.0"
