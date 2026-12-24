@@ -1,0 +1,23 @@
+nextyOS
+Copyright 2026 Vixxx1Vo and nextyOS contributors
+
+Original nextyOS source files are offered under Apache-2.0; see LICENSE.
+
+THIRD-PARTY COMPONENTS (planned or optional; not necessarily bundled yet)
+
+Linux kernel: https://www.kernel.org/ — GPL-2.0-only WITH Linux-syscall-note,
+subject to per-file SPDX notices. It is not relicensed under Apache-2.0.
+GRUB2: https://www.gnu.org/software/grub/ — GPL-3.0-or-later for applicable
+components, subject to component-specific exceptions and notices.
+Alpine Linux/apk, Fedora/dnf/RPM, and Arch Linux/pacman are package ecosystems,
+not single-license works. Every package retains its own license and notices.
+Firmware (including linux-firmware and vendor blobs) may have per-file
+redistribution conditions; verify before shipping.
+Rust crates retain the licenses declared by their upstream package metadata.
+Python, Lua, musl/glibc, BusyBox, Mesa, Wayland, PipeWire, xorriso, and other
+libraries/tools retain their respective upstream licenses.
+
+A complete release must include a version-pinned SPDX or CycloneDX SBOM,
+applicable license texts, copyright notices, required corresponding source or
+source offers, and firmware redistribution review. This NOTICE is informational
+and is not a legal opinion or a substitute for per-component compliance review.

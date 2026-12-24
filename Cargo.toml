@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/nextyfetch",
+  "crates/kot",
+  "crates/nexty-beep",
+  "crates/nexty-config",
+  "crates/nexty-init",
+]
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["nextyOS contributors"]
+repository = "https://github.com/Vixxx1Vo/nextyOS-"
