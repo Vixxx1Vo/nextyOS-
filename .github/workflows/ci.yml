@@ -17,10 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,x86_64-unknown-none
       - name: Check Rust workspace
-        run: cargo check --workspace --locked
+        run: cargo check --workspace --exclude nexty-rescue-kernel --locked
       - name: Test Rust workspace
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --exclude nexty-rescue-kernel --locked
+      - name: Build freestanding rescue kernel
+        run: cd rescue-kernel && cargo build --release --target x86_64-unknown-none
+      - name: Test watchdog logic
+        run: cargo test --release -p nexty-watchdog
       - name: Build C hardware probe
         run: make -C c
       - name: Check shell scripts
@@ -31,18 +37,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,x86_64-unknown-none
       - name: Install kernel and image build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin xorriso qemu-system-x86 ovmf linux-firmware
-      - name: Build nextyOS ISO
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin grub-common xorriso qemu-system-x86 ovmf linux-firmware
+      - name: Build ISO and rescue kernel
         run: make iso BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware JOBS=2
-      - name: Boot ISO under QEMU UEFI
+      - name: Boot Linux ISO and Rescue ISO under QEMU UEFI
         run: make test-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE=/usr/share/OVMF/OVMF_CODE.fd JOBS=2
-      - name: Upload ISO
+      - name: Upload ISO and boot logs
         uses: actions/upload-artifact@v4
         with:
-          name: nextyOS-x86_64-iso
-          path: build/nextyOS-*-x86_64.iso
+          name: nextyOS-x86_64-iso-and-logs
+          path: |
+            build/nextyOS-*-x86_64.iso
+            build/qemu-linux.log
+            build/qemu-rescue.log
           if-no-files-found: error
           retention-days: 7

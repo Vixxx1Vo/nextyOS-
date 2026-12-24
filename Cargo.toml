@@ -10,8 +10,11 @@ members = [
   "crates/nexty-i18n",
   "crates/nextypkg",
   "crates/nexty-hwverify",
-  "crates/nexty-watchdog",
+  "rescue-kernel",
+  "watchdog",
 ]
+exclude = ["crates/nexty-watchdog"]
+
 [workspace.package]
 version = "0.1.0"
 edition = "2021"

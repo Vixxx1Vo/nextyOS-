@@ -1,5 +1,6 @@
 SHELL := /bin/sh
 .DEFAULT_GOAL := help
+
 KERNEL_VERSION ?= 7.3.11
 KERNEL_ARCHIVE := linux-$(KERNEL_VERSION).tar.xz
 KERNEL_URL := https://cdn.kernel.org/pub/linux/kernel/v7.x/$(KERNEL_ARCHIVE)
@@ -9,41 +10,64 @@ BUILD := build
 KERNEL_SRC := $(SOURCES)/linux-$(KERNEL_VERSION)
 RUST_TARGET ?= x86_64-unknown-linux-musl
 CARGO_OUT := target/$(RUST_TARGET)/release
-ifeq ($(RUST_TARGET),x86_64-unknown-linux-musl)
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER ?= musl-gcc
-endif
 BUSYBOX_BIN ?= /usr/bin/busybox
 FIRMWARE_DIR ?= /lib/firmware
+OVMF_CODE ?= /usr/share/OVMF/OVMF_CODE.fd
 CC ?= cc
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 
-.PHONY: help check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install rescue iso test-qemu clean distclean
+ifeq ($(RUST_TARGET),x86_64-unknown-linux-musl)
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER ?= musl-gcc
+endif
+
+.PHONY: help check-host rust-target rescue watchdog-test kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso test-qemu clean distclean
+
 help:
-	@printf '%s\n' 'check-host rust-target kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs rescue iso clean distclean'
+	@printf '%s\n' 'check-host rust-target rescue watchdog-test kernel-fetch kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso test-qemu clean distclean'
+
 check-host:
-	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue xorriso; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
+	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue grub-editenv xorriso; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
 	@rustc --version
+	@cargo --version
+
 rust-target:
-	@rustup target add $(RUST_TARGET)
+	@rustup target add $(RUST_TARGET) x86_64-unknown-none
+
+rescue:
+	@rustup target add x86_64-unknown-none
+	@cd rescue-kernel && cargo build --release --target x86_64-unknown-none
+	@mkdir -p $(BUILD)
+	@cp target/x86_64-unknown-none/release/rescue-kernel $(BUILD)/rescue-kernel.elf
+
+watchdog-test:
+	@cargo test --release -p nexty-watchdog
+	@cargo run --release -p nexty-watchdog -- self-test
+
 kernel-fetch:
 	@mkdir -p $(DOWNLOADS)
 	@test -s $(DOWNLOADS)/$(KERNEL_ARCHIVE) || curl -fL --retry 3 $(KERNEL_URL) -o $(DOWNLOADS)/$(KERNEL_ARCHIVE)
-	@echo "Verify the upstream kernel signature and checksum before release use."
+	@echo "Kernel source downloaded. Verify the upstream signature and checksum before release use."
+
 kernel-unpack: kernel-fetch
 	@mkdir -p $(SOURCES)
 	@test -d $(KERNEL_SRC) || tar -C $(SOURCES) -xf $(DOWNLOADS)/$(KERNEL_ARCHIVE)
+
 kernel-config: kernel-unpack
 	@cp kernel/config.x86_64 $(KERNEL_SRC)/.config
 	@$(MAKE) -C $(KERNEL_SRC) ARCH=x86_64 olddefconfig
+
 kernel-build: kernel-config
 	@$(MAKE) -C $(KERNEL_SRC) ARCH=x86_64 -j$(JOBS) bzImage modules
+
 userspace: rust-target
-	@cargo build --workspace --release --target $(RUST_TARGET)
+	@cargo build --workspace --exclude nexty-rescue-kernel --release --target $(RUST_TARGET)
+
 c-tools:
 	@$(MAKE) -C c CC="$(CC)"
+
 rootfs: userspace c-tools
 	@test -x $(BUSYBOX_BIN) || { echo "Static BusyBox required; set BUSYBOX_BIN=/path/to/static/busybox" >&2; exit 1; }
-	@if ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable"; then :; else echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; fi
+	@ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable" || { echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; }
 	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/lib/firmware $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
@@ -61,21 +85,36 @@ rootfs: userspace c-tools
 	@cp assets/cat.art $(BUILD)/rootfs/etc/nextyos/cat.art
 	@printf '%s\n' 'NAME="nextyOS"' 'PRETTY_NAME="nextyOS development"' > $(BUILD)/rootfs/etc/os-release
 	@cd $(BUILD)/rootfs && find . -print0 | cpio --null -o --format=newc | gzip -9 > ../initramfs.cpio.gz
-rescue:
-	@echo "Independent rescue microkernel remains unimplemented; refusing to create a fake artifact." >&2
-	@exit 2
 
-test-qemu: iso
-	@command -v qemu-system-x86_64 >/dev/null || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
-	@test -n "$(OVMF_CODE)" -a -f "$(OVMF_CODE)" || { echo "Set OVMF_CODE to a readable OVMF_CODE.fd" >&2; exit 1; }
-	@timeout 90 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso -device usb-ehci,id=ehci -device usb-kbd -device isa-pcspk -display none -serial stdio -no-reboot || test $? -eq 124
-iso: kernel-build rootfs
+modules-install: kernel-build rootfs
+	@$(MAKE) -C $(KERNEL_SRC) ARCH=x86_64 INSTALL_MOD_PATH="$(CURDIR)/$(BUILD)/rootfs" modules_install
+
+firmware-install: rootfs
+	@test -d "$(FIRMWARE_DIR)" || { echo "Firmware directory missing: $(FIRMWARE_DIR)" >&2; exit 1; }
+	@cp -a "$(FIRMWARE_DIR)/." "$(BUILD)/rootfs/lib/firmware/"
+
+iso: kernel-build modules-install firmware-install rescue
 	@mkdir -p $(BUILD)/iso-root/boot/grub
 	@cp $(KERNEL_SRC)/arch/x86/boot/bzImage $(BUILD)/iso-root/boot/vmlinuz-nextyos
 	@cp $(BUILD)/initramfs.cpio.gz $(BUILD)/iso-root/boot/initramfs-nextyos.cpio.gz
+	@cp $(BUILD)/rescue-kernel.elf $(BUILD)/iso-root/boot/rescue.bin
 	@cp boot/grub.cfg $(BUILD)/iso-root/boot/grub/grub.cfg
+	@grub-editenv $(BUILD)/iso-root/boot/grub/grubenv create
 	@grub-mkrescue -o $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso $(BUILD)/iso-root
+	@echo "ISO created: $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso"
+
+test-qemu: iso
+	@command -v qemu-system-x86_64 >/dev/null || { echo "qemu-system-x86_64 is required" >&2; exit 1; }
+	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
+	@set +e; timeout 45 qemu-system-x86_64 -machine q35,accel=tcg -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso -device usb-ehci,id=ehci -device usb-kbd -device isa-pcspk -display none -monitor none -serial file:$(BUILD)/qemu-linux.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-linux.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "System is ready." $(BUILD)/qemu-linux.log
+	@rm -rf $(BUILD)/iso-rescue-root
+	@cp -a $(BUILD)/iso-root $(BUILD)/iso-rescue-root
+	@grub-editenv $(BUILD)/iso-rescue-root/boot/grub/grubenv set boot_pending=1
+	@grub-mkrescue -o $(BUILD)/nextyOS-rescue-test.iso $(BUILD)/iso-rescue-root
+	@set +e; timeout 20 qemu-system-x86_64 -machine q35,accel=tcg -m 1024 -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -cdrom $(BUILD)/nextyOS-rescue-test.iso -display none -monitor none -serial file:$(BUILD)/qemu-rescue.log -no-reboot; rc=$$?; set -e; cat $(BUILD)/qemu-rescue.log; test $$rc -eq 124 -o $$rc -eq 0; grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-rescue.log
+
 clean:
 	@rm -rf $(BUILD) target c/nexty-hwprobe
+
 distclean: clean
 	@rm -rf $(DOWNLOADS) $(SOURCES)

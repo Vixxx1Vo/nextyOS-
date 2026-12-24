@@ -59,12 +59,15 @@ fn main() {
     loop {
         let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
         match Command::new("/bin/sh").spawn() {
-            Ok(mut shell) => loop {
+            Ok(mut shell) => {
+                let _ = Command::new("/bin/nexty-watchdog").arg("mark-success").arg("/boot/grub/grubenv").status();
+                loop {
                 let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
                 match shell.try_wait() {
                     Ok(Some(status)) => { eprintln!("[INIT] Shell exited ({status}); restarting."); break; }
                     Ok(None) => thread::sleep(Duration::from_secs(2)),
                     Err(error) => { eprintln!("[INIT] Failed to wait for shell: {error}"); break; }
+                }
                 }
             },
             Err(error) => eprintln!("[INIT] Cannot start /bin/sh: {error}"),
