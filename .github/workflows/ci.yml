@@ -30,9 +30,11 @@ jobs:
       - name: Install kernel and image build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin xorriso
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves perl python3 cpio gzip xz-utils curl musl-tools busybox-static grub-pc-bin grub-efi-amd64-bin xorriso qemu-system-x86 ovmf
       - name: Build nextyOS ISO
         run: make iso BUSYBOX_BIN="$(command -v busybox)" JOBS=2
+      - name: Boot ISO under QEMU UEFI
+        run: make test-qemu BUSYBOX_BIN="$(command -v busybox)" OVMF_CODE=/usr/share/OVMF/OVMF_CODE.fd JOBS=2
       - name: Upload ISO
         uses: actions/upload-artifact@v4
         with:
