@@ -6,6 +6,7 @@ members = [
   "crates/nexty-beep",
   "crates/nexty-config",
   "crates/nexty-init",
+  "crates/nexty-snapshot",
 ]
 [workspace.package]
 version = "0.1.0"
