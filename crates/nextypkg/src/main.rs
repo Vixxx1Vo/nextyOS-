@@ -16,7 +16,11 @@ fn main() -> ExitCode {
         else { eprintln!("Unknown argument: {}", rest[i]); return ExitCode::from(2); }
     }
     if !matches!(backend.as_str(), "apk" | "dnf" | "pacman") { usage(); return ExitCode::from(2); }
-    if !Path::new("/").join(&root).parent().is_some() { eprintln!("Invalid root"); return ExitCode::from(2); }
+    let root_path = Path::new(&root);
+    if !root_path.is_absolute() || root_path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        eprintln!("Layer root must be an absolute path without parent traversal.");
+        return ExitCode::from(2);
+    }
     if unsafe { libc_geteuid() } != 0 { eprintln!("nextypkg must run as root"); return ExitCode::from(1); }
 
     if let Err(error) = fs::create_dir_all(&root) { eprintln!("Cannot create layer root {root}: {error}"); return ExitCode::from(1); }

@@ -43,6 +43,8 @@ fn main() {
     boot_step("devtmpfs filesystem", &["-t", "devtmpfs", "devtmpfs", "/dev"]);
     let _ = fs::create_dir_all("/run");
 
+    let heartbeat = "/run/nextyos-init.heartbeat";
+    let _ = fs::write(heartbeat, format!("{}\\n", std::process::id()));
     if std::path::Path::new("/dev/watchdog").exists() {
         match Command::new("/bin/nexty-watchdog")
             .arg("/dev/watchdog").arg("/run/nextyos-init.heartbeat").spawn() {
@@ -50,7 +52,6 @@ fn main() {
             Err(error) => eprintln!("[ERROR] Watchdog service unavailable: {error}"),
         }
     }
-    let heartbeat = "/run/nextyos-init.heartbeat";
     thread::spawn(move || loop {
         let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
         thread::sleep(Duration::from_secs(2));
