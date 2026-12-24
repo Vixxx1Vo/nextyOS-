@@ -5,19 +5,19 @@ userspace, an upstream Linux LTS kernel, and a separately bootable rescue
 environment.
 
 > Status: early scaffold. This repository is not yet a bootable OS. Kernel
-> configuration, package integration, recovery policy, and hardware support
-> require implementation and validation.
+> compositor integration, transactional package operations, recovery policy,
+and hardware support still require implementation and validation.
 
 ## Goals
 - x86_64 UEFI-first boot via GRUB2.
 - Upstream Linux 7.3.y LTS, pinned to a reproducible stable patch release.
 - Rust PID 1 and system tools; C for low-level interfaces; POSIX shell for boot glue.
-- Independent rescue target; do not confuse a rescue initramfs with a microkernel.
+- Independent freestanding Rust rescue-kernel target; do not confuse it with a microkernel.
 - Isolated Alpine apk, Fedora dnf/RPM, and Arch pacman package layers.
 - English boot diagnostics; runtime locales en/zh/ru/de.
 - DRM/KMS, Wayland-capable userspace, ALSA/PipeWire, networking, and supported accelerators.
 - Snapshot-before-update and bounded rollback.
-- `nextypkg` provides isolated-root apk/dnf/pacman install commands; backend repository setup and package rollback remain experimental.
+- `nextypkg` currently provides separate package-manager roots; overlayfs/chroot transactions and automatic rollback are not implemented yet.
 
 ## Architecture
 ```text
@@ -47,6 +47,15 @@ cargo build --workspace --release
 Verify upstream kernel signatures/checksums before production use. A generated
 ISO is not considered validated until it boots in UEFI QEMU and on physical
 test hardware.
+
+## Kernel source layout
+
+The `kernel/` directory intentionally contains only `config.x86_64` (and may
+contain kernel-build helper scripts); upstream Linux 7.3.11 LTS source code is
+not vendored in this repository. `make kernel-fetch` downloads the pinned
+archive into `downloads/`, and `make kernel-unpack` extracts it under
+`sources/`. These generated directories are build artifacts and should not be
+committed. CI performs the same download and build from a clean checkout.
 
 ## Hardware notes
 The kernel config enables common Intel/AMD graphics, DRM/KMS, USB HID and host
