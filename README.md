@@ -1,82 +1,69 @@
 # nextyOS
 
-**nextyOS** is an x86_64 Linux distribution project with a Rust-first system
-userspace, an upstream Linux LTS kernel, and a separately bootable rescue
-environment.
+**nextyOS** is an x86_64 Linux distribution with a Rust-first userspace, upstream Linux 7.3.11 LTS, and an independent freestanding Rust rescue kernel.
 
-> Status: early scaffold. This repository is not yet a bootable OS. Kernel
-> compositor integration, transactional package operations, recovery policy,
-and hardware support still require implementation and validation.
+> Status: active development. UEFI boot, writable GPT/ESP, GRUB boot counting, watchdog recovery, and QEMU smoke tests are implemented in the build pipeline. Full hardware validation, the Smithay compositor, and release-grade transactional package management remain in progress. Passing a CI job is required before any boot/recovery feature is described as validated.
 
 ## Goals
 - x86_64 UEFI-first boot via GRUB2.
-- Upstream Linux 7.3.y LTS, pinned to a reproducible stable patch release.
-- Rust PID 1 and system tools; C for low-level interfaces; POSIX shell for boot glue.
-- Independent freestanding Rust rescue-kernel target; do not confuse it with a microkernel.
+- Linux 7.3.11 LTS and a separately bootable Rescue Kernel.
+- Rust PID 1 and system tools; static musl userspace for the base system.
+- Separate native/glibc build for the Smithay-based Wayland compositor.
 - Isolated Alpine apk, Fedora dnf/RPM, and Arch pacman package layers.
 - English boot diagnostics; runtime locales en/zh/ru/de.
-- DRM/KMS, Wayland-capable userspace, ALSA/PipeWire, networking, and supported accelerators.
-- Snapshot-before-update and bounded rollback.
-- `nextypkg` currently provides separate package-manager roots; overlayfs/chroot transactions and automatic rollback are not implemented yet.
+- DRM/KMS, Wayland, ALSA/PipeWire, networking, and supported accelerators.
+- Snapshot-before-update, transactional package installation, and bounded rollback.
+
+## RAM budgets
+
+### Minimum terminal/rescue profile: 32 MiB RAM
+
+The minimum-profile acceptance target is **32 MiB of guest RAM** for the Linux terminal system and the independent Rescue Kernel. This profile includes Linux, initramfs, `nexty-init`, static musl utilities, BusyBox, `kot`, and `nextyfetch`.
+
+This is a strict acceptance target, not a claim that every hardware driver or optional service fits in 32 MiB. GPU, NPU, Wi-Fi, Bluetooth, and audio drivers are modular and must be loaded only when the device is present and the low-memory policy permits it. Firmware must not be eagerly copied into the minimal initramfs. The low-memory QEMU test is the gate: it must boot Linux at `-m 32M`, execute the terminal smoke tests, then boot the Rescue Kernel at the same memory limit. Any OOM, missing marker, timeout before readiness, or failed command fails the test.
+
+The kernel configuration favors small footprint where safe (size optimization, reduced debugging/observability features, modular optional hardware drivers). The actual usable memory is lower than the QEMU machine setting because the kernel and firmware reserve memory.
+
+### GUI and local AI profile
+
+The Smithay/Wayland/DRM compositor, graphical applications, and local NPU workloads require additional RAM. Before starting a graphical session, nextyOS must inspect `/proc/meminfo` and compare available memory with a configurable GUI threshold. If below the threshold, the session is not started and a localized `nexty-i18n` warning is shown. NPU device nodes such as `/dev/accel/*` are discovered independently; their presence does not imply sufficient system RAM or accelerator memory.
 
 ## Architecture
 ```text
-UEFI -> GRUB2 -> Linux 7.3.y + initramfs -> nexty-init (PID 1)
-                  \-> independent rescue kernel (planned)
-userspace: nextyfetch | kot | nexty-beep | nexty-config | snapshot manager (planned)
+UEFI -> GRUB2 -> Linux 7.3.11 + initramfs -> nexty-init (PID 1)
+                  \-> independent Rust Rescue Kernel (GRUB fallback)
+base userspace: musl + BusyBox + nextyfetch + kot + nextybeep + nextypkg
+graphics: native/glibc nexty-compositor (Smithay) -> DRM/KMS + GBM + libinput
 ```
 
-A kernel panic cannot be handled by PID 1 after the kernel stops. Recovery
-requires platform watchdog support and/or bootloader boot counting that selects
-a retained known-good image on the next boot. The independent rescue kernel is
-a separate deliverable, not yet implemented.
+A kernel panic cannot be handled by PID 1 after the kernel stops. Recovery uses platform watchdog support and GRUB boot counting on the writable EFI System Partition. Rescue is a separate kernel image and is not the Linux kernel.
 
 ## Build
-Build on a Linux x86_64 host with a C toolchain, make, bc, bison, flex, openssl
-headers, perl, Python 3, Rust stable, cpio, gzip, xz, GRUB utilities, and xorriso.
+
+Build on a Linux x86_64 host with a C toolchain, make, bc, bison, flex, openssl/libelf headers, perl, Python 3, Rust stable, cpio, gzip, xz, GRUB utilities, dosfstools, mtools, parted, xorriso, QEMU, and OVMF.
 
 ```sh
 make help
 make kernel-fetch
 make kernel-config
 make kernel-build
-make modules-install FIRMWARE_DIR=/lib/firmware
-cargo build --workspace --release
+make userspace
+make iso disk-image
+make test-qemu
+make test-watchdog-qemu
+make test-lowmem-qemu
 ```
 
-Verify upstream kernel signatures/checksums before production use. A generated
-ISO is not considered validated until it boots in UEFI QEMU and on physical
-test hardware.
+The base Rust workspace targets `x86_64-unknown-linux-musl`. The compositor is a separate native/glibc crate so its system graphics dependencies do not contaminate the static base build. Verify upstream kernel signatures/checksums before production use.
 
 ## Kernel source layout
 
-The `kernel/` directory intentionally contains only `config.x86_64` (and may
-contain kernel-build helper scripts); upstream Linux 7.3.11 LTS source code is
-not vendored in this repository. `make kernel-fetch` downloads the pinned
-archive into `downloads/`, and `make kernel-unpack` extracts it under
-`sources/`. These generated directories are build artifacts and should not be
-committed. CI performs the same download and build from a clean checkout.
-
-## Hardware notes
-The kernel config enables common Intel/AMD graphics, DRM/KMS, USB HID and host
-controllers, PS/2, networking, Bluetooth, ALSA, PC speaker, watchdog, and the
-accelerator framework where symbols exist. Actual HDMI 2.1, Thunderbolt, NVIDIA
-GSP, Wi-Fi firmware, and NPU support depend on hardware, driver maturity,
-firmware, and upstream version. A generic config cannot promise universal
-device support.
-
-## Package layers
-Package managers are isolated; they must not share a package database or
-filesystem root. Signature verification, dependency conflict policy,
-transaction rollback, and package SBOMs are release blockers.
+The `kernel/` directory contains configuration and helper scripts, not vendored Linux source. `make kernel-fetch` downloads the pinned archive into `downloads/`, and `make kernel-unpack` extracts it under `sources/`.
 
 ## Localization
-Runtime catalogs: `locales/en.toml`, `zh.toml`, `ru.toml`, `de.toml`. The `nexty-i18n` crate loads this key/value TOML subset at runtime for built-in utilities.
-Bootloader/kernel/initramfs diagnostics stay English. Commands, flags, paths,
-device nodes, package names, environment variables, raw kernel errors, and
-stack traces are never translated.
+
+Runtime catalogs: `locales/en.toml`, `zh.toml`, `ru.toml`, `de.toml`. Bootloader/kernel/initramfs diagnostics stay English. Commands, flags, paths, device nodes, package names, environment variables, raw kernel errors, and stack traces are never translated. User-facing resource warnings are localized.
 
 ## Licensing
-Original nextyOS code: Apache-2.0. Linux kernel and GRUB retain their separate
-GPL licenses. Every package, firmware file, and Rust crate keeps its upstream
-license. See LICENSE, NOTICE, and docs/LICENSING.md.
+
+Original nextyOS code: Apache-2.0. Linux kernel and GRUB retain their respective licenses. Every package, firmware file, and Rust crate keeps its upstream license. See `LICENSE`, `NOTICE`, and `docs/LICENSING.md`. A release must include a version-pinned SBOM and applicable upstream license texts.

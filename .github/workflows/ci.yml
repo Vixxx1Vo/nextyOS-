@@ -56,6 +56,8 @@ jobs:
         run: make test-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE="$OVMF_CODE" JOBS=2
       - name: Exercise hardware watchdog reset and GRUB rescue fallback
         run: make test-watchdog-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE="$OVMF_CODE" JOBS=2
+      - name: Verify Linux and Rescue Kernel at 32 MiB RAM
+        run: make test-lowmem-qemu BUSYBOX_BIN="$(command -v busybox)" FIRMWARE_DIR=/lib/firmware OVMF_CODE="$OVMF_CODE" JOBS=2
       - name: Upload ISO and boot logs
         uses: actions/upload-artifact@v4
         with:
@@ -65,6 +67,8 @@ jobs:
             build/qemu-linux.log
             build/qemu-rescue.log
             build/qemu-watchdog.log
+            build/qemu-lowmem-linux.log
+            build/qemu-lowmem-rescue.log
             build/nextyOS-disk.img
           if-no-files-found: error
           retention-days: 7

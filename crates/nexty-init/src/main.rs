@@ -36,13 +36,27 @@ fn boot_step(name: &str, args: &[&str]) {
     }
 }
 
-fn run_smoke_test(name: &str, program: &str, args: &[&str]) {
+fn run_smoke_test(name: &str, program: &str, args: &[&str], strict: bool) -> bool {
     println!("[TEST] Running {name} ...");
     match Command::new(program).args(args).status() {
-        Ok(status) if status.success() => println!("[TEST] {name}: PASS"),
-        Ok(status) => { eprintln!("[TEST] {name}: FAIL ({status})"); if std::env::var_os("NEXTYOS_STRICT_SMOKE").is_some() { std::process::exit(1); } }
-        Err(error) => { eprintln!("[TEST] {name}: FAIL ({error})"); if std::env::var_os("NEXTYOS_STRICT_SMOKE").is_some() { std::process::exit(1); } }
+        Ok(status) if status.success() => { println!("[TEST] {name}: PASS"); true }
+        Ok(status) => {
+            eprintln!("[TEST] {name}: FAIL ({status})");
+            if strict { std::process::exit(1); }
+            false
+        }
+        Err(error) => {
+            eprintln!("[TEST] {name}: FAIL ({error})");
+            if strict { std::process::exit(1); }
+            false
+        }
     }
+}
+
+fn has_cmdline_flag(flag: &str) -> bool {
+    fs::read_to_string("/proc/cmdline")
+        .map(|line| line.split_whitespace().any(|arg| arg == flag))
+        .unwrap_or(false)
 }
 
 fn main() {
@@ -76,16 +90,22 @@ fn main() {
     print!("\x1b[2J\x1b[H");
     let catalog = nexty_i18n::system_catalog();
     println!("{}", catalog.get("boot_ready").unwrap_or("System is ready."));
-    run_smoke_test("kot", "/bin/kot", &[]);
-    run_smoke_test("nextyfetch", "/bin/nextyfetch", &[]);
-    run_smoke_test("nextybeep", "/bin/nexty-beep", &["--demo"]);
+    let lowmem_test = has_cmdline_flag("nextyos.test_lowmem=1");
+    let strict = lowmem_test || std::env::var_os("NEXTYOS_STRICT_SMOKE").is_some();
+    let kot_ok = run_smoke_test("kot", "/bin/kot", &[], strict);
+    let fetch_ok = run_smoke_test("nextyfetch", "/bin/nextyfetch", &[], strict);
+    let _ = run_smoke_test("nextybeep", "/bin/nexty-beep", &["--demo"], strict);
+    if lowmem_test && kot_ok && fetch_ok {
+        let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        if let Some(line) = meminfo.lines().find(|line| line.starts_with("MemTotal:")) {
+            println!("[LOWMEM] {line}");
+        }
+        println!("[LOWMEM] Linux terminal userspace PASS");
+    }
     if fs::remove_file("/run/nextyos-boot.log").is_ok() { println!("[BOOT] Boot log cleanup: PASS"); }
     else { eprintln!("[BOOT] Boot log cleanup: FAIL"); }
 
-    let watchdog_test = fs::read_to_string("/proc/cmdline")
-        .map(|line| line.split_whitespace().any(|arg| arg == "nextyos.test_watchdog=1"))
-        .unwrap_or(false);
-    if watchdog_test {
+    if has_cmdline_flag("nextyos.test_watchdog=1") {
         println!("[TEST] PID 1 heartbeat intentionally frozen; awaiting hardware watchdog reset.");
         loop { thread::sleep(Duration::from_secs(60)); }
     }
@@ -94,14 +114,15 @@ fn main() {
         let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
         match Command::new("/bin/sh").spawn() {
             Ok(mut shell) => {
+                println!("[INIT] Interactive terminal ready");
                 let _ = Command::new("/bin/nexty-watchdog").arg("mark-success").arg("/boot/efi/EFI/BOOT/grubenv").status();
                 loop {
-                let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
-                match shell.try_wait() {
-                    Ok(Some(status)) => { eprintln!("[INIT] Shell exited ({status}); restarting."); break; }
-                    Ok(None) => thread::sleep(Duration::from_secs(2)),
-                    Err(error) => { eprintln!("[INIT] Failed to wait for shell: {error}"); break; }
-                }
+                    let _ = fs::write(heartbeat, format!("{}\n", std::process::id()));
+                    match shell.try_wait() {
+                        Ok(Some(status)) => { eprintln!("[INIT] Shell exited ({status}); restarting."); break; }
+                        Ok(None) => thread::sleep(Duration::from_secs(2)),
+                        Err(error) => { eprintln!("[INIT] Failed to wait for shell: {error}"); break; }
+                    }
                 }
             },
             Err(error) => eprintln!("[INIT] Cannot start /bin/sh: {error}"),

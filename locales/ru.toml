@@ -4,3 +4,4 @@ module_failed = "Не удалось загрузить {module}. Пропуст
 npu_unavailable = "Устройство NPU недоступно."
 language_set = "Язык изменён: {lang}"
 config_usage = "nexty-config: language <en|zh|ru|de>"
+gui_memory_low = "Недостаточно доступной ОЗУ для графической сессии: доступно {available_mib} МиБ, требуется {required_mib} МиБ."

@@ -20,13 +20,13 @@ ifeq ($(RUST_TARGET),x86_64-unknown-linux-musl)
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER ?= musl-gcc
 endif
 
-.PHONY: help check-host rust-target rescue watchdog-test kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu clean distclean
+.PHONY: help check-host rust-target rescue watchdog-test kernel-fetch kernel-unpack kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu test-lowmem-qemu clean distclean
 
 help:
-	@printf '%s\n' 'check-host rust-target rescue watchdog-test kernel-fetch kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu clean distclean'
+	@printf '%s\n' 'check-host rust-target rescue watchdog-test kernel-fetch kernel-config kernel-build userspace c-tools rootfs modules-install firmware-install iso disk-image test-qemu test-watchdog-qemu test-lowmem-qemu clean distclean'
 
 check-host:
-	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue grub-mkstandalone grub-editenv xorriso parted mkfs.vfat mcopy dd; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
+	@set -eu; for t in curl tar make gcc bc bison flex openssl perl python3 rustc cargo rustup cpio gzip xz grub-mkrescue grub-mkstandalone grub-editenv xorriso parted mkfs.vfat mcopy dd qemu-system-x86_64; do command -v $$t >/dev/null || { echo "Missing tool: $$t" >&2; exit 1; }; done
 	@rustc --version
 	@cargo --version
 
@@ -91,7 +91,7 @@ modules-install: kernel-build rootfs
 
 firmware-install: rootfs
 	@test -d "$(FIRMWARE_DIR)" || { echo "Firmware directory missing: $(FIRMWARE_DIR)" >&2; exit 1; }
-	@cp -a "$(FIRMWARE_DIR)/." "$(BUILD)/rootfs/lib/firmware/"
+	@echo "Firmware staging is intentionally deferred from the 32 MiB initramfs profile; install device-specific firmware in a persistent root filesystem."
 
 ISO_IMAGE := $(BUILD)/nextyOS-$(KERNEL_VERSION)-x86_64.iso
 
@@ -115,7 +115,6 @@ disk-image: $(DISK_IMAGE)
 
 $(DISK_IMAGE): kernel-build modules-install firmware-install rescue boot/grub.cfg
 	@mkdir -p $(BUILD)/esp-tree/EFI/BOOT $(BUILD)/esp-tree/boot
-	@printf '%s\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($$root)/EFI/BOOT' 'configfile $$prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
 	@printf '%s\n' 'search --no-floppy --file --set=root /EFI/BOOT/grub.cfg' 'set prefix=($$root)/EFI/BOOT' 'configfile $$prefix/grub.cfg' > $(BUILD)/grub-embed.cfg
 	@cp boot/grub.cfg $(BUILD)/esp-tree/EFI/BOOT/grub.cfg
 	@grub-editenv $(BUILD)/esp-tree/EFI/BOOT/grubenv create
@@ -143,8 +142,8 @@ test-qemu: $(DISK_IMAGE) $(ISO_IMAGE)
 	@grep -q "Boot success recorded in writable ESP grubenv (boot_pending=0)" $(BUILD)/qemu-linux.log
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/postboot-esp.fat bs=1M skip=1 count=255 status=none
 	@mcopy -i $(BUILD)/postboot-esp.fat ::/EFI/BOOT/grubenv $(BUILD)/postboot-grubenv
-	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$'
-	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$'
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_pending=0$$'
+	@grub-editenv $(BUILD)/postboot-grubenv list | grep -q '^boot_success=1$$'
 	@dd if=$(DISK_IMAGE) of=$(BUILD)/rescue-esp.fat bs=1M skip=1 count=255 status=none
 	@grub-editenv $(BUILD)/rescue-grubenv create
 	@grub-editenv $(BUILD)/rescue-grubenv set boot_pending=1
@@ -164,11 +163,36 @@ test-watchdog-qemu: $(DISK_IMAGE)
 	@mcopy -o -i $(BUILD)/watchdog-esp.fat $(BUILD)/watchdog-grub.cfg ::/EFI/BOOT/grub.cfg
 	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-watchdog-test.img
 	@dd if=$(BUILD)/watchdog-esp.fat of=$(BUILD)/nextyOS-watchdog-test.img bs=1M seek=1 conv=notrunc status=none
-	@set +e; timeout 75 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-watchdog-test.img -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log; rc=$?; set -e; test $rc -eq 124 -o $rc -eq 0
+	@set +e; timeout 75 qemu-system-x86_64 -machine pc,accel=tcg,pcspk-audiodev=snd0 -audiodev none,id=snd0 -m 2048 -smp 2 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-watchdog-test.img -device i6300esb -watchdog-action reset -display none -monitor none -serial file:$(BUILD)/qemu-watchdog.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
 	@grep -q "PID 1 heartbeat intentionally frozen" $(BUILD)/qemu-watchdog.log
 	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-watchdog.log
 	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-watchdog.log
 	@grep -q "PID 1 heartbeat expired" $(BUILD)/qemu-watchdog.log
+
+test-lowmem-qemu: $(DISK_IMAGE)
+	@test -r "$(OVMF_CODE)" || { echo "OVMF firmware not found: $(OVMF_CODE)" >&2; exit 1; }
+	@rm -f $(BUILD)/qemu-lowmem-linux.log $(BUILD)/qemu-lowmem-rescue.log
+	@dd if=$(DISK_IMAGE) of=$(BUILD)/lowmem-esp.fat bs=1M skip=1 count=255 status=none
+	@mcopy -i $(BUILD)/lowmem-esp.fat ::/EFI/BOOT/grub.cfg $(BUILD)/lowmem-grub.cfg
+	@sed -i 's/panic=10/panic=10 nextyos.test_lowmem=1/' $(BUILD)/lowmem-grub.cfg
+	@mcopy -o -i $(BUILD)/lowmem-esp.fat $(BUILD)/lowmem-grub.cfg ::/EFI/BOOT/grub.cfg
+	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-lowmem-linux.img
+	@dd if=$(BUILD)/lowmem-esp.fat of=$(BUILD)/nextyOS-lowmem-linux.img bs=1M seek=1 conv=notrunc status=none
+	@set +e; NEXTYOS_STRICT_SMOKE=1 timeout 60 qemu-system-x86_64 -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-linux.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-linux.log; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@grep -Fq "[LOWMEM] Linux terminal userspace PASS" $(BUILD)/qemu-lowmem-linux.log
+	@grep -Fq "[TEST] kot: PASS" $(BUILD)/qemu-lowmem-linux.log
+	@grep -Fq "[TEST] nextyfetch: PASS" $(BUILD)/qemu-lowmem-linux.log
+	@grep -Fq "[INIT] Interactive terminal ready" $(BUILD)/qemu-lowmem-linux.log
+	@dd if=$(DISK_IMAGE) of=$(BUILD)/lowmem-rescue-esp.fat bs=1M skip=1 count=255 status=none
+	@grub-editenv $(BUILD)/lowmem-rescue-grubenv create
+	@grub-editenv $(BUILD)/lowmem-rescue-grubenv set boot_pending=1
+	@mcopy -o -i $(BUILD)/lowmem-rescue-esp.fat $(BUILD)/lowmem-rescue-grubenv ::/EFI/BOOT/grubenv
+	@cp $(DISK_IMAGE) $(BUILD)/nextyOS-lowmem-rescue.img
+	@dd if=$(BUILD)/lowmem-rescue-esp.fat of=$(BUILD)/nextyOS-lowmem-rescue.img bs=1M seek=1 conv=notrunc status=none
+	@set +e; timeout 25 qemu-system-x86_64 -machine pc,accel=tcg -m 32M -smp 1 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=ide,format=raw,file=$(BUILD)/nextyOS-lowmem-rescue.img -display none -monitor none -serial file:$(BUILD)/qemu-lowmem-rescue.log -no-reboot; rc=$$?; set -e; test $$rc -eq 124 -o $$rc -eq 0
+	@grep -q "boot_pending=1 read from writable ESP" $(BUILD)/qemu-lowmem-rescue.log
+	@grep -q "NEXTYOS RESCUE KERNEL" $(BUILD)/qemu-lowmem-rescue.log
+	@echo "32 MiB Linux + Rescue acceptance checks passed."
 
 clean:
 	@rm -rf $(BUILD) target c/nexty-hwprobe
