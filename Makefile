@@ -39,6 +39,7 @@ c-tools:
 	@$(MAKE) -C c CC="$(CC)"
 rootfs: userspace c-tools
 	@test -x $(BUSYBOX_BIN) || { echo "Static BusyBox required; set BUSYBOX_BIN=/path/to/static/busybox" >&2; exit 1; }
+	@if ldd "$(BUSYBOX_BIN)" 2>&1 | grep -q "not a dynamic executable"; then :; else echo "BUSYBOX_BIN must be statically linked" >&2; exit 1; fi
 	@mkdir -p $(BUILD)/rootfs/bin $(BUILD)/rootfs/sbin $(BUILD)/rootfs/etc/nextyos $(BUILD)/rootfs/proc $(BUILD)/rootfs/sys $(BUILD)/rootfs/dev $(BUILD)/rootfs/run $(BUILD)/rootfs/tmp
 	@install -m 0755 $(BUSYBOX_BIN) $(BUILD)/rootfs/bin/busybox
 	@$(BUILD)/rootfs/bin/busybox --install -s $(BUILD)/rootfs/bin
